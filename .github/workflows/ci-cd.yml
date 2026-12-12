@@ -1,0 +1,135 @@
+name: FYNDER CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-lint-and-test:
+    name: Backend Lint & Pytest (16 System Concepts + Domain)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: |
+          if [ -f requirements.txt ]; then
+            python -m pip install --upgrade pip
+            pip install -r requirements.txt ruff pytest
+          else
+            echo "Batch 2 backend/requirements.txt not yet added; skipping python install."
+          fi
+
+      - name: Lint with Ruff
+        run: |
+          if [ -f requirements.txt ]; then
+            ruff check app tests
+          fi
+
+      - name: Run Pytest suite
+        run: |
+          if [ -d tests ] && ls tests/test_*.py >/dev/null 2>&1; then
+            python -m pytest -v tests
+          else
+            echo "No backend test files present yet."
+          fi
+
+  frontend-build:
+    name: Frontend Vite PWA Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install, lint, test, and build PWA
+        run: |
+          if [ -f package.json ]; then
+            if [ -f package-lock.json ]; then npm ci; else npm install; fi
+            npm run lint
+            npm test
+            npm run build
+          else
+            echo "Batch 3 frontend/package.json not yet added; skipping Vite build."
+          fi
+
+  contracts-compile-and-test:
+    name: Smart Contracts (Hardhat Compile & Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Hardhat dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Compile Solidity contracts
+        run: npx hardhat compile
+
+      - name: Run FynderEscrow unit tests
+        run: npx hardhat test
+
+  infra-and-docker-validate:
+    name: Validate Docker Compose, K8s & Build Images
+    needs: [backend-lint-and-test, frontend-build, contracts-compile-and-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q
+
+      - name: Validate Kubernetes manifests (offline schema check)
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz" | tar -xz
+          ./kubeconform -strict -summary infra/k8s/
+
+      - name: Build and test Nginx edge image (nginx -t)
+        run: |
+          docker build -t fynder-nginx:${{ github.sha }} ./infra/nginx
+          docker run --rm --add-host backend:127.0.0.1 --add-host frontend:127.0.0.1 --entrypoint nginx fynder-nginx:${{ github.sha }} -t
+
+      - name: Build Backend & Frontend images (when Docker contexts populated)
+        run: |
+          if [ -f backend/requirements.txt ]; then
+            docker build -t fynder-backend:${{ github.sha }} ./backend
+          fi
+          if [ -f frontend/package.json ]; then
+            docker build -t fynder-frontend:${{ github.sha }} ./frontend
+          fi
+
+  deploy-gate:
+    name: Production Rollout & Rollback Gate
+    needs: [infra-and-docker-validate]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify rollout manifest readiness
+        run: |
+          echo "All CI gates passed for commit ${{ github.sha }}."
+          echo "Deploy target: infra/k8s/ (supports instant kubectl rollout undo deployment/fynder-backend -n fynder)."

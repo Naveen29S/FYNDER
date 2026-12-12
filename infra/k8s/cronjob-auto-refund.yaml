@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fynder-auto-refund-sweep
+  namespace: fynder
+  labels:
+    app: fynder-cron
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+          restartPolicy: OnFailure
+          containers:
+            - name: auto-refund-cron
+              image: fynder/backend:latest
+              imagePullPolicy: IfNotPresent
+              command: ["python", "-m", "app.services.cron_scheduler", "--once"]
+              envFrom:
+                - configMapRef:
+                    name: fynder-config
+                - secretRef:
+                    name: fynder-secrets
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi

@@ -1,0 +1,184 @@
+{
+  "users": [
+    {
+      "id": "usr-citizen-ananya",
+      "role": "citizen",
+      "display_alias": "Ananya R.",
+      "masked_contact": "+91-98***-***21",
+      "digilocker_verified": true,
+      "digilocker_last4": "4821",
+      "wallet_address": "0x1111111111111111111111111111111111111111"
+    },
+    {
+      "id": "usr-citizen-karthik",
+      "role": "citizen",
+      "display_alias": "Karthik M.",
+      "masked_contact": "+91-94***-***04",
+      "digilocker_verified": true,
+      "digilocker_last4": "9104",
+      "wallet_address": "0x2222222222222222222222222222222222222222"
+    },
+    {
+      "id": "usr-finder-priya",
+      "role": "citizen",
+      "display_alias": "Priya S.",
+      "masked_contact": "+91-97***-***88",
+      "digilocker_verified": true,
+      "wallet_address": "0x3333333333333333333333333333333333333333"
+    },
+    {
+      "id": "usr-staff-cmrl",
+      "role": "venue_staff",
+      "display_alias": "CMRL Central Desk",
+      "masked_contact": "desk@cmrl.fynder.in",
+      "digilocker_verified": true,
+      "venue_id": "venue-cmrl-central"
+    },
+    {
+      "id": "usr-admin-fynder",
+      "role": "admin",
+      "display_alias": "FYNDER Ops Admin",
+      "masked_contact": "ops@fynder.in",
+      "digilocker_verified": true
+    }
+  ],
+  "venues": [
+    {
+      "id": "venue-cmrl-central",
+      "name": "Chennai Metro — Central Station",
+      "venue_type": "metro",
+      "api_quota_rpm": 120,
+      "monthly_recovered_count": 42,
+      "bounty_volume_inr": 68500.0,
+      "fraud_alerts_count": 2
+    },
+    {
+      "id": "venue-mas-railway",
+      "name": "MGR Chennai Central Railway",
+      "venue_type": "railway",
+      "api_quota_rpm": 100,
+      "monthly_recovered_count": 31,
+      "bounty_volume_inr": 44200.0,
+      "fraud_alerts_count": 3
+    },
+    {
+      "id": "venue-iitm-campus",
+      "name": "IIT Madras Campus Helpdesk",
+      "venue_type": "campus",
+      "api_quota_rpm": 80,
+      "monthly_recovered_count": 19,
+      "bounty_volume_inr": 21500.0,
+      "fraud_alerts_count": 0
+    },
+    {
+      "id": "venue-express-ave",
+      "name": "Express Avenue Mall Concierge",
+      "venue_type": "mall",
+      "api_quota_rpm": 80,
+      "monthly_recovered_count": 14,
+      "bounty_volume_inr": 17000.0,
+      "fraud_alerts_count": 1
+    }
+  ],
+  "smart_tags": [
+    {
+      "tag_id": "FYN-TAG-CMRL01",
+      "owner_id": "usr-citizen-ananya",
+      "item_label": "iPhone 15 Pro — Midnight Case",
+      "category": "phone",
+      "scan_count": 1,
+      "last_scan_location": "CMRL Central Gate B",
+      "status": "lost_alert"
+    },
+    {
+      "tag_id": "FYN-TAG-IITM02",
+      "owner_id": "usr-citizen-karthik",
+      "item_label": "MacBook Pro 14 — Carbon Sleeve",
+      "category": "laptop",
+      "scan_count": 0,
+      "status": "active"
+    }
+  ],
+  "lost_posts": [
+    {
+      "id": "lost-cmrl-iphone-001",
+      "owner_id": "usr-citizen-ananya",
+      "title": "iPhone 15 Pro (Space Black 256GB)",
+      "category": "phone",
+      "description": "Dropped near CMRL Central interchange escalator.",
+      "lost_location": "Chennai Metro — Central Station",
+      "hours_ago": 6,
+      "reward_inr": 2500.0,
+      "escrow_mode": "upi_escrow",
+      "serial_or_imei": "358888123456789",
+      "lockscreen_otp": "FYN-7391",
+      "smart_tag_id": "FYN-TAG-CMRL01"
+    },
+    {
+      "id": "lost-iitm-backpack-002",
+      "owner_id": "usr-citizen-karthik",
+      "title": "Wildcraft Navy Laptop Backpack",
+      "category": "bag",
+      "description": "Left at campus shuttle stop with notebook and headphones pouch.",
+      "lost_location": "IIT Madras Gajendra Circle",
+      "hours_ago": 8,
+      "reward_inr": 1500.0,
+      "escrow_mode": "web3",
+      "declared_contents": "blue umbrella, sony xm5 pouch, iitm library card",
+      "travel_proof_text": "CMRL Metro Ticket Guindy to Little Mount IITM Campus Shuttle",
+      "receipt_text": "Wildcraft India GST Tax Invoice Navy Backpack Paid"
+    },
+    {
+      "id": "lost-mas-wallet-003",
+      "owner_id": "usr-citizen-ananya",
+      "title": "Tan Leather Bi-fold Wallet",
+      "category": "wallet",
+      "description": "Misplaced near Chennai Central suburban ticket counter.",
+      "lost_location": "MGR Chennai Central Railway",
+      "hours_ago": 10,
+      "reward_inr": 1000.0,
+      "escrow_mode": "upi_escrow",
+      "id_last4": "4821",
+      "id_holder_name": "Ananya R."
+    }
+  ],
+  "found_posts": [
+    {
+      "id": "found-cmrl-iphone-001",
+      "finder_id": "usr-staff-cmrl",
+      "venue_id": "venue-cmrl-central",
+      "category": "phone",
+      "found_location": "Chennai Metro — Central Station Gate B",
+      "hours_ago": 2,
+      "label": "Phone CMRL",
+      "accent_rgb": [14, 165, 233],
+      "serial_or_imei": "358888123456789",
+      "smart_tag_id": "FYN-TAG-CMRL01",
+      "anti_theft_status": "clear"
+    },
+    {
+      "id": "found-iitm-backpack-002",
+      "finder_id": "usr-finder-priya",
+      "venue_id": "venue-iitm-campus",
+      "category": "bag",
+      "found_location": "IIT Madras Himalaya Mess Bench",
+      "hours_ago": 3,
+      "label": "Wildcraft Bag IITM",
+      "accent_rgb": [99, 102, 241],
+      "interior_tokens": "blue umbrella sony xm5 pouch iitm library card",
+      "anti_theft_status": "clear"
+    },
+    {
+      "id": "found-mas-wallet-003",
+      "finder_id": "usr-finder-priya",
+      "venue_id": "venue-mas-railway",
+      "category": "wallet",
+      "found_location": "MGR Chennai Central Platform 5",
+      "hours_ago": 4,
+      "label": "Tan Wallet MAS",
+      "accent_rgb": [217, 119, 6],
+      "id_last4": "4821",
+      "anti_theft_status": "clear"
+    }
+  ]
+}

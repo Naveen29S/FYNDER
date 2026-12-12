@@ -1,0 +1,106 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fynder-ingress
+  namespace: fynder
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "15m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "15"
+    nginx.ingress.kubernetes.io/limit-rpm: "100"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "2"
+    nginx.ingress.kubernetes.io/server-snippet: |
+      location = /uploads/private {
+        return 403;
+      }
+      location ^~ /uploads/private/ {
+        return 403;
+      }
+      if ($request_uri ~* "(\.(db|sqlite|sqlite3|env|bak)|/\.env(\.[a-z0-9_-]+)?|/\.git)(/|\?|$)") {
+        return 403;
+      }
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: fynder.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: fynder-backend
+                port:
+                  number: 8000
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: fynder-backend
+                port:
+                  number: 8000
+          - path: /uploads/blurred
+            pathType: Prefix
+            backend:
+              service:
+                name: fynder-backend
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: fynder-frontend
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fynder-ingress-claims
+  namespace: fynder
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "15m"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "15"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "15"
+    nginx.ingress.kubernetes.io/limit-rpm: "10"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "1"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: fynder.local
+      http:
+        paths:
+          - path: /api/v1/claims
+            pathType: Prefix
+            backend:
+              service:
+                name: fynder-backend
+                port:
+                  number: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fynder-ingress-ws
+  namespace: fynder
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "5"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/websocket-services: "fynder-backend"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: fynder.local
+      http:
+        paths:
+          - path: /api/v1/ws
+            pathType: Prefix
+            backend:
+              service:
+                name: fynder-backend
+                port:
+                  number: 8000

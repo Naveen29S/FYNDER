@@ -1,0 +1,16 @@
+{
+  "name": "fynder-contracts",
+  "version": "1.0.0",
+  "description": "FYNDER Escrow Smart Contract (85% Finder / 15% Fynder split + 14-day auto-refund) on Polygon Amoy",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:local": "hardhat run scripts/deploy.js --network hardhat",
+    "deploy:amoy": "hardhat run scripts/deploy.js --network polygonAmoy"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.15"
+  }
+}
