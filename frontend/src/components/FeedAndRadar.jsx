@@ -96,8 +96,16 @@ const STATUS_FILTERS = [
 ];
 
 function matchesStatusFilter(status, filterId) {
-  if (!filterId) return true;
   const normalized = String(status || "").toLowerCase();
+  if (!filterId) {
+    return (
+      normalized !== "recovered" &&
+      normalized !== "handed_over" &&
+      normalized !== "claimed" &&
+      normalized !== "closed" &&
+      normalized !== "refunded"
+    );
+  }
   if (filterId === "active") return normalized === "open" || normalized === "unclaimed";
   if (filterId === "in_claim") return normalized === "in_claim" || normalized === "matched";
   if (filterId === "recovered") return normalized === "recovered";

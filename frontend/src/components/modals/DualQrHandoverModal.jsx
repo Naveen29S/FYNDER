@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import {
   AlertTriangle,
   Camera,
@@ -205,6 +206,7 @@ export default function DualQrHandoverModal({
   const [scannerOpen, setScannerOpen] = useState(false);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const qrFileInputRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
@@ -257,7 +259,7 @@ export default function DualQrHandoverModal({
 
   const startQrScanner = async () => {
     if (!navigator?.mediaDevices?.getUserMedia) {
-      setError("Camera access is unavailable on this browser. Paste the QR code instead.");
+      qrFileInputRef.current?.click();
       return;
     }
     setError("");
@@ -271,32 +273,69 @@ export default function DualQrHandoverModal({
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      if ("BarcodeDetector" in window) {
-        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-        const scanLoop = async () => {
-          if (!streamRef.current || !videoRef.current) return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes.length > 0 && codes[0].rawValue) {
-              const raw = codes[0].rawValue.trim();
-              setOwnerQrToken(raw);
-              stopQrScanner();
-              return;
-            }
-          } catch {
-            // continue scanning
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const scanLoop = async () => {
+        if (!streamRef.current || !videoRef.current) return;
+        const vid = videoRef.current;
+        if (vid.readyState >= 2 && vid.videoWidth > 0 && ctx) {
+          canvas.width = vid.videoWidth;
+          canvas.height = vid.videoHeight;
+          ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const decoded = jsQR(imageData.data, imageData.width, imageData.height);
+          if (decoded?.data) {
+            setOwnerQrToken(decoded.data.trim());
+            stopQrScanner();
+            toast.success("QR Scanned", "Pickup QR code filled automatically.");
+            return;
           }
-          if (streamRef.current) {
-            requestAnimationFrame(scanLoop);
-          }
-        };
-        requestAnimationFrame(scanLoop);
-      } else {
-        setError("Live QR auto-detect requires Chrome/Edge/Android. You can also paste the code.");
-      }
+        }
+        if (streamRef.current) {
+          requestAnimationFrame(scanLoop);
+        }
+      };
+      requestAnimationFrame(scanLoop);
     } catch {
       stopQrScanner();
-      setError("Camera permission denied or unavailable. Paste the QR code instead.");
+      qrFileInputRef.current?.click();
+    }
+  };
+
+  const handleScanQrPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    try {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const decoded = jsQR(imageData.data, imageData.width, imageData.height);
+          if (decoded?.data) {
+            setOwnerQrToken(decoded.data.trim());
+            toast.success("QR Scanned", "Pickup QR code decoded from photo.");
+          } else {
+            setError("No QR code detected in that photo. Try a clearer shot or paste the code.");
+          }
+        }
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        setError("Could not read image file.");
+      };
+      img.src = url;
+    } catch {
+      setError("Could not scan QR from photo.");
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -807,14 +846,32 @@ export default function DualQrHandoverModal({
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--text-secondary)]">Owner Pickup QR Code *</span>
-                  <button
-                    type="button"
-                    onClick={scannerOpen ? stopQrScanner : startQrScanner}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] transition hover:border-[var(--accent-primary)]"
-                  >
-                    <Camera className="h-3 w-3" />
-                    {scannerOpen ? "Close Camera" : "Scan QR"}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={qrFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleScanQrPhoto}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => qrFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                    >
+                      <Camera className="h-3 w-3" />
+                      Photo / Camera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={scannerOpen ? stopQrScanner : startQrScanner}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-mint)] transition hover:brightness-95"
+                    >
+                      <Camera className="h-3 w-3" />
+                      {scannerOpen ? "Close Scanner" : "Live Scan QR"}
+                    </button>
+                  </div>
                 </div>
                 {scannerOpen && (
                   <div className="overflow-hidden rounded-xl border border-[var(--border-emerald)] bg-black">
