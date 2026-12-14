@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  KeyRound,
   Lock,
   MapPin,
   MessageSquare,
@@ -201,9 +200,7 @@ export default function VerificationChatModal({
       setFoundPostId(defFound);
 
       const lp = lostPosts.find((p) => p.id === defLost);
-      if (lp && ["phone", "tablet", "laptop"].includes(lp.category)) {
-        setVerifyTab("lockscreen");
-      } else if (lp?.category === "wallet") {
+      if (lp && ["phone", "tablet", "laptop", "wallet"].includes(lp.category)) {
         setVerifyTab("tier_a");
       } else {
         setVerifyTab("tier_b");
@@ -713,7 +710,6 @@ export default function VerificationChatModal({
         {/* Method Tabs */}
         <div className="flex flex-wrap gap-2">
           {[
-            { id: "lockscreen", label: "Quick Match: Lockscreen Code", icon: KeyRound },
             { id: "tier_a", label: "Quick Match: Serial / ID / Smart QR", icon: ShieldCheck },
             { id: "tier_b", label: "Detail Check: Photos & Receipts", icon: Sparkles }
           ].map(({ id, label, icon: Icon }) => (

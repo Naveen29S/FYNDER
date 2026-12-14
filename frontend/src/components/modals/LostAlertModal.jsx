@@ -42,7 +42,7 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
   const [escrowMode, setEscrowMode] = useState("upi_escrow");
 
   // Quick Match optional proofs
-  const [lockscreenOtp, setLockscreenOtp] = useState("");
+  const [idCardType, setIdCardType] = useState("aadhaar");
   const [serialOrImei, setSerialOrImei] = useState("");
   const [idLast4, setIdLast4] = useState("");
   const [idHolderName, setIdHolderName] = useState("");
@@ -68,9 +68,8 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
 
   const attachedProofsSummary = useMemo(() => {
     const items = [];
-    if (lockscreenOtp.trim()) items.push(`Lockscreen Code (${lockscreenOtp.trim()})`);
     if (serialOrImei.trim()) items.push("Serial / IMEI (Private Hash)");
-    if (idLast4.trim()) items.push(`ID Last-4 (${idLast4.trim()})`);
+    if (idLast4.trim()) items.push(`${idCardType.toUpperCase()} Last-4 (${idLast4.trim()})`);
     if (idHolderName.trim()) items.push(`ID Holder (${idHolderName.trim()})`);
     if (smartTagId.trim()) items.push(`Smart Tag (${smartTagId.trim()})`);
     if (declaredContents.trim()) items.push("Inside Contents Listed");
@@ -81,7 +80,7 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
     if (receiptFile) items.push(`Receipt File (${receiptFile.name})`);
     return items;
   }, [
-    lockscreenOtp,
+    idCardType,
     serialOrImei,
     idLast4,
     idHolderName,
@@ -94,11 +93,6 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
     receiptFile
   ]);
 
-  const handleGenerateOtp = () => {
-    const num = Math.floor(1000 + Math.random() * 9000);
-    setLockscreenOtp(`FYN-${num}`);
-  };
-
   const resetForm = () => {
     setStep(1);
     setTitle("");
@@ -106,7 +100,7 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
     setLostLocation("");
     setLostAt(defaultLocalDatetime(2));
     setRewardInr("1500");
-    setLockscreenOtp("");
+    setIdCardType("aadhaar");
     setSerialOrImei("");
     setIdLast4("");
     setIdHolderName("");
@@ -169,7 +163,6 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
     fd.append("escrow_mode", escrowMode);
 
     if (serialOrImei.trim()) fd.append("serial_or_imei", serialOrImei.trim());
-    if (lockscreenOtp.trim()) fd.append("lockscreen_otp", lockscreenOtp.trim());
     if (idLast4.trim()) fd.append("id_last4", idLast4.trim());
     if (idHolderName.trim()) fd.append("id_holder_name", idHolderName.trim());
     if (smartTagId.trim()) fd.append("smart_tag_id", smartTagId.trim());
@@ -199,7 +192,7 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
 
   const categoryHint =
     category === "phone" || category === "laptop" || category === "tablet"
-      ? "Recommended: Lockscreen Code + Serial/IMEI for instant Quick Match."
+      ? "Recommended: Serial / IMEI + Receipt for instant Quick Match & CEIR check."
       : category === "wallet"
         ? "Recommended: ID Last-4 + Holder Name plus inside contents."
         : "Recommended: Hidden inside contents, travel ticket, and prior photo for Detail Check.";
@@ -333,29 +326,7 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
                 Quick Match Proofs (Private Server-Only)
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <span className="text-xs text-[var(--text-secondary)]">
-                    Lockscreen Code (Apple Lost Mode / Find Hub)
-                  </span>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={lockscreenOtp}
-                      onChange={(e) => setLockscreenOtp(e.target.value.toUpperCase())}
-                      placeholder="FYN-7391"
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleGenerateOtp}
-                      className="shrink-0 rounded-lg border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-gold)] hover:brightness-95"
-                    >
-                      Gen Code
-                    </button>
-                  </div>
-                </div>
-
-                <label className="block space-y-1">
+                <label className="block space-y-1 sm:col-span-2">
                   <span className="text-xs text-[var(--text-secondary)]">
                     Serial / IMEI (Stored Privately)
                   </span>
@@ -366,11 +337,33 @@ export default function LostAlertModal({ open, onClose, auth, smartTags = [], on
                     placeholder="358888123456789"
                     className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
+                  <span className="block text-[11px] text-[var(--text-muted)]">
+                    Used to check stolen-device registries (CEIR) and verify laptops, earbuds, SIM trays, or Safe-Drop handovers.
+                  </span>
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-xs text-[var(--text-secondary)]">
-                    Wallet / ID Last-4 Digits (DigiLocker)
+                    Card / ID Type
+                  </span>
+                  <select
+                    value={idCardType}
+                    onChange={(e) => setIdCardType(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  >
+                    <option value="aadhaar">Aadhaar Card</option>
+                    <option value="pan">PAN Card</option>
+                    <option value="dl">Driving Licence</option>
+                    <option value="passport">Passport</option>
+                    <option value="bank_card">Debit / Credit Card</option>
+                    <option value="student_emp">Student / Employee ID</option>
+                    <option value="other_id">Other ID Card</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Card / ID Last-4 Digits
                   </span>
                   <input
                     type="text"
