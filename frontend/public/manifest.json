@@ -6,10 +6,16 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#090d16",
-  "theme_color": "#06b6d4",
+  "background_color": "#070C18",
+  "theme_color": "#0D9488",
   "categories": ["utilities", "security", "navigation"],
   "icons": [
+    {
+      "src": "/fynder-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",

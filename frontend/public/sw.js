@@ -1,11 +1,11 @@
 /* FYNDER PWA Service Worker
  * Policy (per IMPLEMENTATION_PLAN.md):
- *  - Cache-first for static app shell (/, /index.html, /manifest.json, /icon.svg, /assets/*)
+ *  - Cache-first for static app shell (/, /index.html, /manifest.json, /fynder-logo.png, /icon.svg, /assets/*)
  *  - Network-ONLY (never cached) for /api/*, /ws/*, /health/*, and /uploads/private/*
  */
 
-const SHELL_CACHE = "fynder-shell-v2";
-const SHELL_ASSETS = ["/", "/index.html", "/manifest.json", "/icon.svg"];
+const SHELL_CACHE = "fynder-shell-v3";
+const SHELL_ASSETS = ["/", "/index.html", "/manifest.json", "/fynder-logo.png", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

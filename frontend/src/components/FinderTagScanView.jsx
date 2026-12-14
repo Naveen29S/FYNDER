@@ -6,8 +6,7 @@ import {
   Coins,
   LocateFixed,
   MapPin,
-  Radio,
-  ShieldCheck
+  Radio
 } from "lucide-react";
 import { getPublicSmartTag, scanSmartTag } from "../services/api";
 import { GlassCard, GoldButton, StatusPill } from "./ui/index.js";
@@ -99,7 +98,11 @@ export default function FinderTagScanView({ tagId, onExit }) {
       <div className="mx-auto max-w-lg space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-[var(--accent-emerald)]" />
+            <img
+              src="/fynder-logo.png"
+              alt="FYNDER Logo"
+              className="h-7 w-7 object-contain"
+            />
             <span className="font-display text-lg font-bold tracking-tight">FYNDER</span>
           </div>
           <button

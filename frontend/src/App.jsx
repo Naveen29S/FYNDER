@@ -215,9 +215,9 @@ export default function App() {
           {/* Brand */}
           <div className="flex shrink-0 items-center gap-2">
             <img
-              src="/icon.svg"
+              src="/fynder-logo.png"
               alt="FYNDER Logo"
-              className="h-8 w-8 rounded-xl border border-[var(--border-subtle)] shadow-sm sm:h-9 sm:w-9 sm:rounded-2xl"
+              className="h-8 w-8 object-contain sm:h-9 sm:w-9"
             />
             <div>
               <h1 className="font-display text-sm font-bold tracking-tight text-[var(--text-primary)] sm:text-lg">

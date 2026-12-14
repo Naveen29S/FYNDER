@@ -131,7 +131,7 @@ export function downloadSmartTagPng(tag, stylePreset = "keychain") {
   const textX = 304;
   ctx.fillStyle = "#E2B45C";
   ctx.font = "bold 16px sans-serif";
-  ctx.fillText(`FYNDER • ${(stylePreset || "keychain").toUpperCase()} TAG`, textX, 92);
+  ctx.fillText(`FYNDER • ${(stylePreset || "keychain").toUpperCase()} TAG`, textX + 38, 92);
 
   ctx.fillStyle = "#F8FAFC";
   ctx.font = "bold 28px sans-serif";
@@ -156,33 +156,43 @@ export function downloadSmartTagPng(tag, stylePreset = "keychain") {
     ctx.fillText(`Finder Reward: ₹${tag.reward_offer}`, textX, 304);
   }
 
-  const triggerDownload = () => {
-    const link = document.createElement("a");
-    link.download = `${tag.tag_id || "fynder-smart-tag"}-${stylePreset}.png`;
-    link.href = canvas.toDataURL("image/png");
-    link.click();
+  const finishWithQr = () => {
+    const triggerDownload = () => {
+      const link = document.createElement("a");
+      link.download = `${tag.tag_id || "fynder-smart-tag"}-${stylePreset}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    };
+
+    if (tag.qr_svg) {
+      const svgBlob = new Blob([tag.qr_svg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, qrX + 15, qrY + 15, qrBoxSize - 30, qrBoxSize - 30);
+        URL.revokeObjectURL(url);
+        triggerDownload();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        drawFallbackQrOnCanvas(ctx, tag.tag_id || "FYNDER-TAG-01", qrX + 18, qrY + 18, qrBoxSize - 36);
+        triggerDownload();
+      };
+      img.src = url;
+      return;
+    }
+
+    drawFallbackQrOnCanvas(ctx, tag.tag_id || "FYNDER-TAG-01", qrX + 18, qrY + 18, qrBoxSize - 36);
+    triggerDownload();
   };
 
-  if (tag.qr_svg) {
-    const svgBlob = new Blob([tag.qr_svg], { type: "image/svg+xml;charset=utf-8" });
-    const url = URL.createObjectURL(svgBlob);
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, qrX + 15, qrY + 15, qrBoxSize - 30, qrBoxSize - 30);
-      URL.revokeObjectURL(url);
-      triggerDownload();
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      drawFallbackQrOnCanvas(ctx, tag.tag_id || "FYNDER-TAG-01", qrX + 18, qrY + 18, qrBoxSize - 36);
-      triggerDownload();
-    };
-    img.src = url;
-    return;
-  }
-
-  drawFallbackQrOnCanvas(ctx, tag.tag_id || "FYNDER-TAG-01", qrX + 18, qrY + 18, qrBoxSize - 36);
-  triggerDownload();
+  const brandImg = new Image();
+  brandImg.onload = () => {
+    ctx.drawImage(brandImg, textX, 71, 28, 28);
+    finishWithQr();
+  };
+  brandImg.onerror = finishWithQr;
+  brandImg.src = "/fynder-logo.png";
 }
 
 export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
