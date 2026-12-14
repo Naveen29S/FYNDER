@@ -716,6 +716,7 @@ async def dual_qr_handover(
         handover_hash=handover_hash,
         tx_hash=tx_hash,
         execution_mode=exec_mode,
+        payment_method=req_body.payment_method,
     )
 
 

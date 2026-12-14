@@ -3,6 +3,7 @@ import {
   Activity,
   BatteryCharging,
   Check,
+  CheckCircle2,
   KeyRound,
   LogIn,
   LogOut,
@@ -766,6 +767,43 @@ export default function AccountPortal({
             </form>
           )}
         </GlassCard>
+
+        {/* Retrieved & Returned History */}
+        {myLostAlerts.some((p) => p.status === "recovered" || p.status === "handed_over") && (
+          <GlassCard variant="emerald" padding="md" className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="flex items-center gap-1.5 font-display text-sm font-bold text-[var(--text-primary)]">
+                <CheckCircle2 className="h-4 w-4 text-[var(--accent-emerald)]" />
+                Retrieved &amp; Returned History
+              </h4>
+              <StatusPill tone="emerald" size="xs">
+                {myLostAlerts.filter((p) => p.status === "recovered" || p.status === "handed_over").length} Returned
+              </StatusPill>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {myLostAlerts
+                .filter((p) => p.status === "recovered" || p.status === "handed_over")
+                .map((post) => (
+                  <div
+                    key={`hist-${post.id}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-emerald)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold text-[var(--text-primary)]">
+                        {post.title || post.category}
+                      </div>
+                      <div className="truncate text-[11px] text-[var(--text-muted)]">
+                        {post.lost_location || "Verified Meetup"}
+                      </div>
+                    </div>
+                    <StatusPill tone="emerald" size="xs">
+                      Retrieved
+                    </StatusPill>
+                  </div>
+                ))}
+            </div>
+          </GlassCard>
+        )}
 
         {/* Quick Lists: My Lost Alerts & Smart Tags */}
         <div className="grid gap-4 md:grid-cols-2">

@@ -170,6 +170,7 @@ class DualQrHandoverRequest(BaseModel):
     owner_qr_token: str | None = None
     finder_qr_confirmed: bool = True
     finder_wallet: str | None = None
+    payment_method: Literal["escrow", "upi_qr", "cash"] = "escrow"
 
 
 class HandoverOut(BaseModel):
@@ -182,6 +183,7 @@ class HandoverOut(BaseModel):
     handover_hash: str
     tx_hash: str
     execution_mode: str
+    payment_method: str = "escrow"
 
 
 class AutoRefundRequest(BaseModel):

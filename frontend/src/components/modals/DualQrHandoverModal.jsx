@@ -182,6 +182,8 @@ export default function DualQrHandoverModal({
 
   const [ownerQrToken, setOwnerQrToken] = useState("");
   const [finderConfirmed, setFinderConfirmed] = useState(true);
+  const [paymentOption, setPaymentOption] = useState("escrow"); // "escrow" | "upi_qr" | "cash"
+  const [upiId, setUpiId] = useState("");
   const [finderWallet, setFinderWallet] = useState("");
   const [copiedToken, setCopiedToken] = useState(false);
 
@@ -369,7 +371,8 @@ export default function DualQrHandoverModal({
       const res = await executeHandover(claim.id, {
         owner_qr_token: ownerQrToken.trim(),
         finder_qr_confirmed: finderConfirmed,
-        finder_wallet: finderWallet.trim() || null
+        finder_wallet: finderWallet.trim() || null,
+        payment_method: paymentOption
       });
       setHandoverReceipt(res);
       if (targetItemId && !escrowMissing) {
@@ -515,7 +518,15 @@ export default function DualQrHandoverModal({
       title="Pickup Verification & Reward Release"
       subtitle="85% Finder / 15% Platform reward split with 14-day automatic refund protection."
       badge={
-        escrow ? (
+        claim?.status === "handed_over" || handoverReceipt ? (
+          <StatusPill tone="emerald" size="xs">
+            Retrieved • Paid
+          </StatusPill>
+        ) : claim?.chat_unlocked ? (
+          <StatusPill tone="gold" size="xs">
+            Verified • Payment Pending
+          </StatusPill>
+        ) : escrow ? (
           <StatusPill
             tone={
               escrow.status === "released"
@@ -886,6 +897,60 @@ export default function DualQrHandoverModal({
                   placeholder="QR-..."
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Payment Timing &amp; Method</span>
+                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                  {[
+                    { id: "escrow", label: "Before Meetup", sub: "Pre-Funded Escrow" },
+                    { id: "upi_qr", label: "After Meetup", sub: "UPI QR Scan" },
+                    { id: "cash", label: "After Meetup", sub: "Cash Handover" }
+                  ].map((opt) => {
+                    const active = paymentOption === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPaymentOption(opt.id)}
+                        className={`rounded-xl border px-2 py-2 text-left transition ${
+                          active
+                            ? "border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <div className="font-semibold">{opt.label}</div>
+                        <div className="text-[10px] opacity-80">{opt.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {paymentOption === "upi_qr" && (
+                  <div className="mt-2 flex items-center gap-3 rounded-xl border border-[var(--border-emerald)] bg-[var(--bg-surface-1)] p-2.5">
+                    <DeterministicQrSvg
+                      value={`upi://pay?pa=${encodeURIComponent(upiId.trim() || "fynder.finder@upi")}&pn=FYNDER%20Finder&am=${escrow?.finder_share_inr || 0}&cu=INR`}
+                      size={72}
+                      label="Finder UPI QR"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                        Scan Finder UPI QR at Meetup
+                      </div>
+                      <input
+                        type="text"
+                        value={upiId}
+                        onChange={(e) => setUpiId(e.target.value)}
+                        placeholder="Finder UPI ID (e.g. name@okaxis)"
+                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-emerald)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+                {paymentOption === "cash" && (
+                  <div className="mt-1 rounded-xl border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-3 py-2 text-[11px] text-[var(--accent-gold)]">
+                    Pay cash directly to the Finder at meetup, then scan/confirm the Pickup QR to mark the item Retrieved.
+                  </div>
+                )}
               </div>
 
               <label className="block space-y-1">

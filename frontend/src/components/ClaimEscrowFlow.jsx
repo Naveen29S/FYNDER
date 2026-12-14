@@ -286,7 +286,11 @@ export default function ClaimEscrowFlow({
                       size="xs"
                       icon={claim.chat_unlocked ? Unlock : Lock}
                     >
-                      {claim.chat_unlocked ? "Verified" : "Needs Review"} ({claim.total_score}/100)
+                      {claim.status === "handed_over"
+                        ? "Retrieved • Paid"
+                        : claim.chat_unlocked
+                          ? "Verified • Payment Pending"
+                          : "Needs Review"}
                     </StatusPill>
                     {filedDispute ? (
                       <StatusPill tone="gold" size="xs" icon={AlertTriangle}>
