@@ -22,6 +22,9 @@ export default function GoogleMapLocationPicker({
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState([]);
   const [statusMsg, setStatusMsg] = useState("");
+  const [pinMode, setPinMode] = useState(false);
+  const [latInput, setLatInput] = useState(String(DEFAULT_CENTER.lat));
+  const [lngInput, setLngInput] = useState(String(DEFAULT_CENTER.lng));
 
   const embedUrl = buildGoogleMapsEmbedUrl({
     query: value.trim() || undefined,
@@ -30,16 +33,38 @@ export default function GoogleMapLocationPicker({
     zoom: hasPin || value.trim() ? 15 : 12
   });
 
+  const applyExactCoords = async (lat, lng) => {
+    setCoords({ lat, lng });
+    setLatInput(lat.toFixed(6));
+    setLngInput(lng.toFixed(6));
+    setHasPin(true);
+    setResults([]);
+    setStatusMsg("");
+    const resolved = await reverseGeocodeCoords(lat, lng);
+    onChange?.(resolved || `${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+  };
+
   const handleSearch = async () => {
     const q = value.trim();
     if (q.length < 2) return;
+    const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+    if (coordMatch) {
+      const lat = Number(coordMatch[1]);
+      const lng = Number(coordMatch[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        setSearching(true);
+        await applyExactCoords(lat, lng);
+        setSearching(false);
+        return;
+      }
+    }
     setSearching(true);
     setStatusMsg("");
     const data = await searchGooglePlaces(q);
     setSearching(false);
     setResults(data.results || []);
     if ((data.results || []).length === 0) {
-      setStatusMsg("No matching places found. Try a nearby landmark.");
+      setStatusMsg("No matching places found. Try a nearby landmark or Pin Coordinates.");
     }
   };
 
@@ -84,16 +109,68 @@ export default function GoogleMapLocationPicker({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-xs font-medium text-[var(--text-secondary)]">{label}</label>
-        <button
-          type="button"
-          onClick={handleUseMyLocation}
-          disabled={locating}
-          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-emerald)] transition hover:border-[var(--accent-emerald)] disabled:opacity-50"
-        >
-          <LocateFixed className="h-3 w-3" />
-          <span>{locating ? "Locating..." : "Use My Location"}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPinMode((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+              pinMode
+                ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]"
+            }`}
+          >
+            <MapPin className="h-3 w-3" />
+            <span>Pin Coordinates</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleUseMyLocation}
+            disabled={locating}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-emerald)] transition hover:border-[var(--accent-emerald)] disabled:opacity-50"
+          >
+            <LocateFixed className="h-3 w-3" />
+            <span>{locating ? "Locating..." : "Use My Location"}</span>
+          </button>
+        </div>
       </div>
+
+      {pinMode && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-2 text-xs">
+          <input
+            type="number"
+            step="any"
+            value={latInput}
+            onChange={(e) => setLatInput(e.target.value)}
+            placeholder="Latitude"
+            aria-label="Latitude"
+            className="w-28 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+          />
+          <input
+            type="number"
+            step="any"
+            value={lngInput}
+            onChange={(e) => setLngInput(e.target.value)}
+            placeholder="Longitude"
+            aria-label="Longitude"
+            className="w-28 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const lat = Number(latInput);
+              const lng = Number(lngInput);
+              if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                applyExactCoords(lat, lng);
+              } else {
+                setStatusMsg("Enter valid coordinates (Lat -90..90, Lng -180..180).");
+              }
+            }}
+            className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:brightness-105"
+          >
+            Pin Here
+          </button>
+        </div>
+      )}
 
       {/* Search / Address Input */}
       <div className="flex items-center gap-2">

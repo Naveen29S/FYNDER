@@ -4,10 +4,8 @@ import {
   CheckCircle2,
   Clock,
   Lock,
-  MapPin,
   MessageSquare,
   QrCode,
-  Scale,
   Send,
   ShieldCheck,
   Sparkles,
@@ -15,9 +13,9 @@ import {
   Wifi
 } from "lucide-react";
 import ModalShell from "./ModalShell";
+import GoogleMapLocationPicker from "../maps/GoogleMapLocationPicker";
 import { StatusPill, useTheme, useToast } from "../ui/index.js";
 import {
-  createDispute,
   createLockscreenChallenge,
   fetchSafeDropVenues,
   getAsyncJob,
@@ -84,18 +82,12 @@ export default function VerificationChatModal({
   const [wsStatus, setWsStatus] = useState("closed");
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
-  const [chatSenderRole, setChatSenderRole] = useState("owner");
+  const chatSenderRole = "owner";
 
-  // Safe-Drop Meetup Point Picker state
-  const [safeDropVenues, setSafeDropVenues] = useState([]);
-  const [selectedSafeDropId, setSelectedSafeDropId] = useState("");
+  // Meetup Place Picker state
+  const [_safeDropVenues, setSafeDropVenues] = useState([]);
+  const [meetupPlaceInput, setMeetupPlaceInput] = useState("");
   const [sharingHub, setSharingHub] = useState(false);
-
-  // Escalate Dispute state
-  const [disputeOpen, setDisputeOpen] = useState(false);
-  const [disputeReason, setDisputeReason] = useState("");
-  const [disputeSubmitting, setDisputeSubmitting] = useState(false);
-  const [submittedDispute, setSubmittedDispute] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -134,9 +126,6 @@ export default function VerificationChatModal({
 
     setError("");
     setCooldownState({ active: false, retryAfter: 0, detail: "" });
-    setDisputeOpen(false);
-    setDisputeReason("");
-    setSubmittedDispute(null);
 
     if (initialClaim) {
       setClaim(initialClaim);
@@ -223,15 +212,12 @@ export default function VerificationChatModal({
     };
   }, [open]);
 
-  // Keep selected Safe-Drop venue aligned with found post venue or first available hub
+  // Default meetup place from found item location if empty
   useEffect(() => {
-    if (safeDropVenues.length === 0) return;
-    if (selectedSafeDropId && safeDropVenues.some((v) => v.id === selectedSafeDropId)) return;
-    const matchedVenue = selectedFound?.venue_id
-      ? safeDropVenues.find((v) => v.id === selectedFound.venue_id)
-      : null;
-    setSelectedSafeDropId(matchedVenue?.id || safeDropVenues[0].id);
-  }, [safeDropVenues, selectedFound?.venue_id, selectedSafeDropId]);
+    if (!meetupPlaceInput && selectedFound?.found_location) {
+      setMeetupPlaceInput(selectedFound.found_location);
+    }
+  }, [selectedFound?.found_location, meetupPlaceInput]);
 
   // Cooldown countdown timer when backend returns 429 Retry-After
   useEffect(() => {
@@ -337,8 +323,6 @@ export default function VerificationChatModal({
     setClaim(res);
     setDeepJobStatus(res.deep_forensic_status || "queued");
     setDeepJobResult(null);
-    setDisputeOpen(false);
-    setSubmittedDispute(null);
 
     const resultPairKey = `${res.lost_post_id || lostPostId}:${res.found_post_id || foundPostId}`;
     if (res.chat_unlocked) {
@@ -482,65 +466,7 @@ export default function VerificationChatModal({
     }
   };
 
-  const handleShareSafeDropHub = async () => {
-    const venue = safeDropVenues.find((v) => v.id === selectedSafeDropId);
-    if (!venue || !claim?.id || !claim?.chat_unlocked) return;
 
-    const details = [
-      venue.name,
-      venue.city ? venue.city : null,
-      venue.address ? venue.address : null,
-      venue.operating_hours ? `Hours: ${venue.operating_hours}` : null
-    ]
-      .filter(Boolean)
-      .join(" • ");
-
-    const messageText = `Safe-Drop Meetup Hub Proposal: ${details} [Verified FYNDER Safe-Drop Counter]`;
-    setSharingHub(true);
-    try {
-      await dispatchChatText(messageText);
-      toast.success("Safe-Drop Hub Shared", `Proposed meetup at ${venue.name}.`);
-    } catch (err) {
-      const msg = err?.detail || err?.message || "Could not share Safe-Drop Hub in chat.";
-      setError(msg);
-      toast.error("Chat Share Failed", msg);
-    } finally {
-      setSharingHub(false);
-    }
-  };
-
-  const handleEscalateDispute = async (e) => {
-    e.preventDefault();
-    if (!claim?.id) return;
-    const reason = disputeReason.trim();
-    if (reason.length < 5) {
-      setError("Dispute reason must be at least 5 characters.");
-      return;
-    }
-
-    setDisputeSubmitting(true);
-    setError("");
-    try {
-      const created = await createDispute({
-        claim_id: claim.id,
-        reason
-      });
-      setSubmittedDispute(created);
-      setDisputeReason("");
-      setDisputeOpen(false);
-      toast.success(
-        "Dispute Escalated",
-        `Dispute ${created.id} opened for ops & venue moderation review.`
-      );
-      if (onClaimUpdated) onClaimUpdated(claim);
-    } catch (err) {
-      const msg = err?.detail || err?.message || "Failed to escalate dispute.";
-      setError(msg);
-      toast.error("Dispute Failed", msg);
-    } finally {
-      setDisputeSubmitting(false);
-    }
-  };
 
   const scannerStatus = claim ? (claim.chat_unlocked ? "verified" : "rejected") : "scanning";
   const attemptTone =
@@ -900,7 +826,7 @@ export default function VerificationChatModal({
                 disabled={loading}
                 className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-[var(--text-inverse)] transition hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
               >
-                {loading ? "Checking Details..." : "Run Detail Check Score"}
+                {loading ? "Verifying..." : "Verify Ownership"}
               </button>
             </div>
           </form>
@@ -974,67 +900,9 @@ export default function VerificationChatModal({
                 </button>
               )}
 
-              {/* Compact Escalate Dispute Control */}
-              <div className="border-t border-[var(--border-subtle)] pt-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDisputeOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-gold)] transition hover:brightness-95"
-                  >
-                    <Scale className="h-3.5 w-3.5" />
-                    {disputeOpen ? "Close Dispute Form" : "Escalate Dispute"}
-                  </button>
-
-                  {submittedDispute && (
-                    <StatusPill tone="gold" size="xs">
-                      Dispute {submittedDispute.id} ({submittedDispute.status})
-                    </StatusPill>
-                  )}
-                </div>
-
-                {disputeOpen && (
-                  <form
-                    onSubmit={handleEscalateDispute}
-                    className="mt-2.5 space-y-2 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-surface-2)] p-3"
-                  >
-                    <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Dispute Reason (Staff &amp; Moderation Review)
-                      </span>
-                      <textarea
-                        rows={2}
-                        required
-                        minLength={5}
-                        maxLength={2000}
-                        value={disputeReason}
-                        onChange={(e) => setDisputeReason(e.target.value)}
-                        placeholder="Describe ownership challenge, meetup no-show, or reward issue..."
-                        className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
-                      />
-                    </label>
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDisputeOpen(false)}
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={disputeSubmitting || disputeReason.trim().length < 5}
-                        className="rounded-lg bg-[var(--accent-gold)] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[var(--accent-gold-hover)] disabled:opacity-50"
-                      >
-                        {disputeSubmitting ? "Escalating..." : "Submit Dispute"}
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
             </div>
 
-            {/* Private Meetup Chat + Safe-Drop Meetup Picker */}
+            {/* Private Meetup Chat + Meetup Place Picker */}
             <div className="flex h-[420px] flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] shadow-sm">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3.5 py-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
@@ -1075,40 +943,37 @@ export default function VerificationChatModal({
                     Privacy Guard: Phone numbers, emails &amp; UPI IDs typed here are automatically hidden.
                   </div>
 
-                  {/* Safe-Drop Meetup Point Picker */}
-                  <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3 py-2">
-                    <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-mint)]">
-                      <MapPin className="h-3 w-3" />
-                      Safe-Drop Meetup Point
-                    </div>
-                    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-                      <select
-                        aria-label="Safe-Drop Meetup Point"
-                        value={selectedSafeDropId}
-                        onChange={(e) => setSelectedSafeDropId(e.target.value)}
-                        disabled={safeDropVenues.length === 0}
-                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none disabled:opacity-50"
-                      >
-                        {safeDropVenues.length === 0 ? (
-                          <option value="">Loading Safe-Drop hubs...</option>
-                        ) : (
-                          safeDropVenues.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.name}
-                              {v.city ? ` (${v.city})` : ""}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={handleShareSafeDropHub}
-                        disabled={sharingHub || !selectedSafeDropId}
-                        className="shrink-0 rounded-lg border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-gold)] transition hover:brightness-95 disabled:opacity-50"
-                      >
-                        {sharingHub ? "Sharing..." : "Share Safe-Drop Hub in Chat"}
-                      </button>
-                    </div>
+                  {/* Meetup Place Picker (Google Maps) */}
+                  <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 px-3 py-2 space-y-2">
+                    <GoogleMapLocationPicker
+                      label="Meetup Place (Google Maps)"
+                      value={meetupPlaceInput || ""}
+                      onChange={(val) => setMeetupPlaceInput(val)}
+                      placeholder="Search or pin meetup spot..."
+                      height="110px"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!claim || !meetupPlaceInput?.trim()) return;
+                        setSharingHub(true);
+                        try {
+                          const msg = await postClaimChat(claim.id, {
+                            sender_role: chatSenderRole,
+                            body: `Suggested Meetup Place: ${meetupPlaceInput.trim()}`
+                          });
+                          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+                        } catch {
+                          // ignore
+                        } finally {
+                          setSharingHub(false);
+                        }
+                      }}
+                      disabled={sharingHub || !meetupPlaceInput?.trim()}
+                      className="w-full rounded-lg border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-gold)] transition hover:brightness-95 disabled:opacity-50"
+                    >
+                      {sharingHub ? "Sharing..." : "Share Meetup Place in Chat"}
+                    </button>
                   </div>
 
                   <div className="flex-1 space-y-2 overflow-y-auto p-3">
@@ -1141,15 +1006,6 @@ export default function VerificationChatModal({
 
                   <form onSubmit={handleSendChat} className="border-t border-[var(--border-subtle)] p-2.5">
                     <div className="flex items-center gap-2">
-                      <select
-                        value={chatSenderRole}
-                        onChange={(e) => setChatSenderRole(e.target.value)}
-                        aria-label="Chat sender role"
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 py-1.5 text-[11px] text-[var(--text-primary)] focus:outline-none"
-                      >
-                        <option value="owner">As Owner</option>
-                        <option value="finder">As Finder</option>
-                      </select>
                       <input
                         type="text"
                         value={chatInput}
