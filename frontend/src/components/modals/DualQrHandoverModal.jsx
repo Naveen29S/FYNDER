@@ -196,6 +196,7 @@ export default function DualQrHandoverModal({
   // Trusted Delegate Pickup (Inter-City) tab state
   const [activeTab, setActiveTab] = useState("direct"); // "direct" | "proxy"
   const [delegateName, setDelegateName] = useState("");
+  const [delegateIdType, setDelegateIdType] = useState("Aadhaar");
   const [delegateLast4, setDelegateLast4] = useState("");
   const [proxyQr, setProxyQr] = useState(null);
   const [proxyLoading, setProxyLoading] = useState(false);
@@ -480,22 +481,24 @@ export default function DualQrHandoverModal({
               />
             </div>
 
-            <div className="mt-3 grid grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5">
-                <div className="text-[11px] text-[var(--text-muted)]">Protected Reward</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)] tabular-nums">
-                  ₹{Number(escrow.amount_inr).toLocaleString("en-IN")}
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-4 sm:items-center">
+              <div className="rounded-xl border border-[var(--border-emerald)] bg-emerald-500/15 p-3.5 ring-2 ring-emerald-500/35 sm:col-span-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-mint)]">
+                  Finder Share (85%)
                 </div>
-              </div>
-              <div className="rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-2.5">
-                <div className="text-[11px] text-[var(--accent-mint)]">Finder Share (85%)</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--accent-mint)] tabular-nums">
+                <div className="mt-0.5 font-mono text-xl font-bold text-[var(--accent-mint)] tabular-nums">
                   ₹{Number(escrow.finder_share_inr).toLocaleString("en-IN")}
                 </div>
               </div>
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-primary-soft)] p-2.5">
-                <div className="text-[11px] text-[var(--accent-primary)]">Platform Fee (15%)</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--accent-primary)] tabular-nums">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs">
+                <div className="text-[10px] text-[var(--text-muted)]">Protected Reward</div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--text-primary)] tabular-nums">
+                  ₹{Number(escrow.amount_inr).toLocaleString("en-IN")}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 text-xs">
+                <div className="text-[10px] text-[var(--text-muted)]">Platform Fee (15%)</div>
+                <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
                   ₹{Number(escrow.platform_fee_inr).toLocaleString("en-IN")}
                 </div>
               </div>
@@ -582,11 +585,27 @@ export default function DualQrHandoverModal({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs text-[var(--text-secondary)]">Delegate ID Last-4 Digits *</span>
+                <span className="text-[11px] font-medium text-[var(--text-secondary)]">ID Type *</span>
+                <select
+                  value={delegateIdType}
+                  onChange={(e) => setDelegateIdType(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-xs text-[var(--text-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
+                >
+                  <option value="Aadhaar">Aadhaar Card</option>
+                  <option value="PAN Card">PAN Card</option>
+                  <option value="Driving License">Driving License</option>
+                  <option value="Passport">Passport</option>
+                  <option value="College / Work ID">College / Work ID</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                  {delegateIdType} Last 4 Digits *
+                </span>
                 <input
                   type="text"
                   required
-                  inputMode="numeric"
                   pattern="\d{4}"
                   maxLength={4}
                   value={delegateLast4}
