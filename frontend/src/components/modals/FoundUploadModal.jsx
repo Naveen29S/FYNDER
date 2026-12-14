@@ -218,12 +218,13 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]">
-            <div className="relative">
+            <div className="relative overflow-hidden">
               <img
                 src={resolveMediaUrl(createdResult.blurred_exterior_url)}
                 alt="Blurred found item preview"
-                className="h-52 w-full object-cover"
+                className="h-52 w-full scale-105 object-cover blur-[3px] saturate-125"
               />
+              <div className="fynder-glass-mosaic pointer-events-none absolute inset-0" />
               <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/90 px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] backdrop-blur">
                 <EyeOff className="h-3.5 w-3.5" />
                 Blurred until verified

@@ -138,11 +138,14 @@ export default function VenueIntakeModal({
             </div>
 
             <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]">
-              <img
-                src={resolveMediaUrl(result.found_post?.blurred_exterior_url)}
-                alt="Blurred counter intake item"
-                className="h-44 w-full object-cover"
-              />
+              <div className="relative overflow-hidden">
+                <img
+                  src={resolveMediaUrl(result.found_post?.blurred_exterior_url)}
+                  alt="Blurred counter intake item"
+                  className="h-44 w-full scale-105 object-cover blur-[3px] saturate-125"
+                />
+                <div className="fynder-glass-mosaic pointer-events-none absolute inset-0" />
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
                 <span className="text-[var(--text-secondary)]">
                   Bay: <strong className="text-[var(--text-primary)]">{result.station_bay}</strong>

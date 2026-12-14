@@ -716,12 +716,13 @@ export default function FeedAndRadar({
                     className="rounded-2xl transition hover:border-[var(--accent-emerald)]"
                   >
                   <div className="grid sm:grid-cols-[164px_1fr]">
-                    <div className="relative h-40 bg-[var(--bg-surface-2)] sm:h-full">
+                    <div className="relative h-40 overflow-hidden bg-[var(--bg-surface-2)] sm:h-full">
                       <img
                         src={resolveMediaUrl(fp.blurred_exterior_url)}
                         alt={`Blurred ${fp.category} preview`}
-                        className="h-full w-full object-cover"
+                        className="h-full w-full scale-105 object-cover blur-[3px] saturate-125"
                       />
+                      <div className="fynder-glass-mosaic pointer-events-none absolute inset-0" />
                       <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)] backdrop-blur">
                         <EyeOff className="h-3 w-3 text-[var(--accent-emerald)]" />
                         Blurred until verified
