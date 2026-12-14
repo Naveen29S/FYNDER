@@ -30,6 +30,42 @@ chmod +x scripts/setup.sh scripts/start.sh
 - **Frontend PWA:** `http://127.0.0.1:5174`
 - **Backend API & Docs:** `http://127.0.0.1:8001/docs` (health: `/healthz`)
 
+### Prerequisites (for Open-Source Contributors & Local Users)
+- **Git**
+- **Python 3.11+** (`python --version`)
+- **Node.js 18+** and **npm** (`node --version`)
+- *(Optional)* **Docker Desktop** if running the full container stack (`docker compose up --build`)
+
+### Manual Setup (Step-by-Step)
+If you prefer to set up each service manually instead of using `scripts/setup.*`:
+
+```bash
+# 1. Clone & copy environment templates
+git clone https://github.com/Naveen29S/FYNDER.git
+cd FYNDER
+cp .env.example .env
+cp frontend/.env.example frontend/.env
+
+# 2. Backend (FastAPI)
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
+
+# 3. Frontend (in a new terminal)
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5174
+```
+
+### Optional Integrations (`.env` / `frontend/.env`)
+FYNDER runs 100% locally in **Sandbox Mode** with zero API keys. To enable live cloud services, fill in the optional keys in `.env` and `frontend/.env`:
+- **Firebase Auth / Firestore / Storage:** `VITE_FIREBASE_*` + `FIREBASE_SERVICE_ACCOUNT_JSON`
+- **Polygon Amoy Web3 Escrow:** `POLYGON_AMOY_RPC_URL`, `ESCROW_CONTRACT_ADDRESS`, `VITE_ESCROW_CONTRACT_ADDRESS`
+- **Gemini AI Vision / OCR:** `GEMINI_API_KEY`
+- **Google Maps:** `GOOGLE_MAPS_API_KEY`
+
 ---
 
 ## Key Capabilities
