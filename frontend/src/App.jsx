@@ -317,7 +317,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-6 pb-20 sm:px-6 sm:pb-6">
+      <main className="mx-auto max-w-7xl px-3.5 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 sm:pb-6">
         {activeTab === "radar" && (
           <FeedAndRadar
             lostPosts={lostPosts}
@@ -387,7 +387,7 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile quick navigation"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] px-2 py-1.5 backdrop-blur-xl sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:hidden"
       >
         {MOBILE_TABS.map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
