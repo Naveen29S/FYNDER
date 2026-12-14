@@ -222,7 +222,7 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
               <img
                 src={resolveMediaUrl(createdResult.blurred_exterior_url)}
                 alt="Blurred found item preview"
-                className="h-52 w-full scale-105 object-cover blur-[3px] saturate-125"
+                className="h-52 w-full scale-110 object-cover blur-md saturate-125"
               />
               <div className="fynder-glass-mosaic pointer-events-none absolute inset-0" />
               <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/90 px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] backdrop-blur">

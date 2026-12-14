@@ -720,7 +720,7 @@ export default function FeedAndRadar({
                       <img
                         src={resolveMediaUrl(fp.blurred_exterior_url)}
                         alt={`Blurred ${fp.category} preview`}
-                        className="h-full w-full scale-105 object-cover blur-[3px] saturate-125"
+                        className="h-full w-full scale-110 object-cover blur-md saturate-125"
                       />
                       <div className="fynder-glass-mosaic pointer-events-none absolute inset-0" />
                       <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)] backdrop-blur">

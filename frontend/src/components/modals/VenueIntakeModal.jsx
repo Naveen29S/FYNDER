@@ -142,7 +142,7 @@ export default function VenueIntakeModal({
                 <img
                   src={resolveMediaUrl(result.found_post?.blurred_exterior_url)}
                   alt="Blurred counter intake item"
-                  className="h-44 w-full scale-105 object-cover blur-[3px] saturate-125"
+                  className="h-44 w-full scale-110 object-cover blur-md saturate-125"
                 />
                 <div className="fynder-glass-mosaic pointer-events-none absolute inset-0" />
               </div>
