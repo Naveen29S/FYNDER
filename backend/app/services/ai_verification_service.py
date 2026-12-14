@@ -550,10 +550,10 @@ class AIVerificationService:
         temporal_reason = "Temporal causality satisfied (found_at >= lost_at)."
         if lost_dt and found_dt and found_dt < lost_dt:
             temporal_passed = False
-            temporal_reason = "Temporal causality gate FAILED: hidden found_at precedes owner lost_at."
+            temporal_reason = "Timeline mismatch: the found item was logged before your reported lost time. Double-check your lost date/time or select a different found item."
         elif lost_dt and exif_dt and exif_dt < lost_dt:
             temporal_passed = False
-            temporal_reason = "Temporal causality gate FAILED: camera EXIF DateTimeOriginal precedes lost_at."
+            temporal_reason = "Timeline mismatch: the found photo's camera timestamp is earlier than your reported lost time."
 
         breaker = self.breakers.get("gemini_vision")
         execution_mode = self.settings.ai_mode
