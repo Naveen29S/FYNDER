@@ -15,7 +15,6 @@ import GoogleMapLocationPicker from "../maps/GoogleMapLocationPicker";
 import { StatusPill } from "../ui/index.js";
 import {
   CATEGORIES,
-  VENUES,
   createFoundPost,
   getAsyncJob,
   getCustodyReceiptUrl,
@@ -28,6 +27,8 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
   const [interiorPhoto, setInteriorPhoto] = useState(null);
   const [foundLocation, setFoundLocation] = useState("");
   const [category, setCategory] = useState("bag");
+  const [customItemName, setCustomItemName] = useState("");
+  const [finderPhone, setFinderPhone] = useState("");
   const [venueId, setVenueId] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
@@ -73,6 +74,8 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
     setExteriorPhoto(null);
     setInteriorPhoto(null);
     setFoundLocation("");
+    setCustomItemName("");
+    setFinderPhone("");
     setVenueId("");
     setError("");
     setCreatedResult(null);
@@ -107,6 +110,10 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
       setError("Found location must be at least 2 characters.");
       return;
     }
+    if (category === "other" && customItemName.trim().length < 2) {
+      setError("Please specify the item name.");
+      return;
+    }
 
     // Strict privacy payload: ONLY photo(s) + found_location + category (+ optional venue_id).
     // No description text, no finder questions.
@@ -115,7 +122,11 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
     if (interiorPhoto) {
       fd.append("interior_photo", interiorPhoto);
     }
-    fd.append("found_location", foundLocation.trim());
+    const locationWithItem =
+      category === "other" && customItemName.trim()
+        ? `${customItemName.trim()} — ${foundLocation.trim()}`
+        : foundLocation.trim();
+    fd.append("found_location", locationWithItem);
     fd.append("category", category);
     if (venueId) {
       fd.append("venue_id", venueId);
@@ -128,6 +139,13 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
         return;
       }
       const res = await createFoundPost(fd);
+      if (finderPhone.trim() && res?.id && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(`fynder_finder_phone_${res.id}`, finderPhone.trim());
+        } catch {
+          // ignore storage quota errors
+        }
+      }
       setCreatedResult(res);
       setJobStatus({ status: "queued", job_id: res.anti_theft_job_id });
       if (onCreated) onCreated(res);
@@ -380,21 +398,30 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Safe-Drop Counter (Optional)</span>
-              <select
-                value={venueId}
-                onChange={(e) => setVenueId(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              >
-                <option value="">Independent Citizen Find</option>
-                {VENUES.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Your Mobile Number (Optional)</span>
+              <input
+                type="tel"
+                value={finderPhone}
+                onChange={(e) => setFinderPhone(e.target.value)}
+                placeholder="Shared only after ownership is verified"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
             </label>
           </div>
+
+          {category === "other" && (
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Specify Item Name *</span>
+              <input
+                type="text"
+                value={customItemName}
+                onChange={(e) => setCustomItemName(e.target.value)}
+                placeholder="e.g. Blue Umbrella, Earbuds Case, Watch..."
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                required
+              />
+            </label>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
             <span className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">

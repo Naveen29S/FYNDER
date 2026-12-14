@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Cpu,
   KeyRound,
   Lock,
   MapPin,
@@ -11,7 +10,6 @@ import {
   QrCode,
   Scale,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Unlock,
@@ -38,32 +36,6 @@ const ForensicScanner3D = lazy(() =>
 );
 
 const MAX_CLAIM_ATTEMPTS = 3;
-
-function SignalBar({ label, score, max }) {
-  const pct = max > 0 ? Math.min(100, Math.round((score / max) * 100)) : 0;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-[var(--text-secondary)]">{label}</span>
-        <span className="font-mono text-[var(--text-primary)] tabular-nums">
-          {score} / {max}
-        </span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
-        <div
-          className={`h-full rounded-full transition-all ${
-            pct >= 75
-              ? "bg-[var(--accent-emerald)]"
-              : pct >= 40
-                ? "bg-[var(--accent-primary)]"
-                : "bg-[var(--accent-gold)]"
-          }`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
-  );
-}
 
 export default function VerificationChatModal({
   open,
@@ -109,7 +81,7 @@ export default function VerificationChatModal({
     detail: ""
   });
   const [deepJobStatus, setDeepJobStatus] = useState("");
-  const [deepJobResult, setDeepJobResult] = useState(null);
+  const [_deepJobResult, setDeepJobResult] = useState(null);
   const [wsStatus, setWsStatus] = useState("closed");
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
@@ -944,118 +916,56 @@ export default function VerificationChatModal({
             <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  {claim.verification_tier === "tier_a"
-                    ? "Quick Match Result"
-                    : "Ownership Detail Check"}
+                  {claim.chat_unlocked ? "Ownership Verified" : "Verification Result"}
                 </div>
-                <span className="font-mono text-sm font-bold text-[var(--accent-primary)] tabular-nums">
-                  {claim.total_score} / 100
-                </span>
-              </div>
-
-              {claim.verification_tier === "tier_a" && claim.tier_a_result && (
-                <div
-                  className={`rounded-xl border p-3 text-xs ${
-                    claim.tier_a_result.ceir_status === "stolen_ceir"
-                      ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
-                      : claim.tier_a_result.passed
-                        ? "border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--text-primary)]"
-                        : "border-[var(--border-gold)] bg-[var(--accent-gold-soft)] text-[var(--text-primary)]"
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    claim.chat_unlocked
+                      ? "bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
+                      : "bg-rose-500/10 text-rose-500"
                   }`}
                 >
-                  <div className="flex items-center gap-2 font-semibold">
-                    {claim.tier_a_result.ceir_status === "stolen_ceir" ? (
-                      <ShieldAlert className="h-4 w-4 text-rose-500" />
-                    ) : claim.tier_a_result.passed ? (
-                      <CheckCircle2 className="h-4 w-4 text-[var(--accent-emerald)]" />
-                    ) : (
-                      <AlertTriangle className="h-4 w-4 text-[var(--accent-gold)]" />
-                    )}
-                    <span>
-                      Method: {claim.tier_a_result.method || "none"} &bull; Device Check:{" "}
-                      {claim.tier_a_result.ceir_status === "stolen_ceir" ? "Flagged" : "Device Clear"}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[var(--text-secondary)]">{claim.tier_a_result.details}</p>
-                </div>
-              )}
-
-              {claim.verification_tier === "tier_b" && claim.tier_b_breakdown && (
-                <div className="space-y-2.5">
-                  <div
-                    className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
-                      claim.tier_b_breakdown.temporal_gate_passed
-                        ? "border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--text-primary)]"
-                        : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
-                    }`}
-                  >
-                    {claim.tier_b_breakdown.temporal_gate_passed ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-emerald)]" />
-                    ) : (
-                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
-                    )}
-                    <div>
-                      <div className="font-semibold">
-                        1. Photo Timeline Check:{" "}
-                        {claim.tier_b_breakdown.temporal_gate_passed ? "PASS" : "NEEDS REVIEW"}
-                      </div>
-                      <div className="text-[11px] opacity-90">{claim.tier_b_breakdown.temporal_reason}</div>
-                    </div>
-                  </div>
-
-                  <SignalBar
-                    label="2. Inside Contents Match"
-                    score={claim.tier_b_breakdown.interior_score}
-                    max={35}
-                  />
-                  <SignalBar
-                    label="3. Photo Visual Match"
-                    score={claim.tier_b_breakdown.visual_twin_score}
-                    max={25}
-                  />
-                  <SignalBar
-                    label="4. Travel / Presence Ticket"
-                    score={claim.tier_b_breakdown.travel_ocr_score}
-                    max={20}
-                  />
-                  <SignalBar
-                    label="5. Purchase Receipt"
-                    score={claim.tier_b_breakdown.receipt_ocr_score}
-                    max={20}
-                  />
-                </div>
-              )}
-
-              {/* Status & Async Worker Badges */}
-              <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11px]">
-                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 py-1 text-[var(--text-secondary)]">
-                  Mode: <strong className="text-[var(--accent-primary)]">{claim.execution_mode}</strong>
+                  {claim.chat_unlocked ? "Verified" : "Needs More Proof"}
                 </span>
-                {claim.resilience_meta?.circuit_breaker?.state && (
-                  <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 py-1 text-[var(--text-secondary)]">
-                    Service:{" "}
-                    <strong
-                      className={
-                        claim.resilience_meta.circuit_breaker.state === "OPEN"
-                          ? "text-rose-500"
-                          : "text-[var(--accent-mint)]"
-                      }
-                    >
-                      {claim.resilience_meta.circuit_breaker.state}
-                    </strong>
-                  </span>
-                )}
-                {claim.deep_forensic_job_id && (
-                  <span className="flex items-center gap-1 rounded-lg border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-2 py-1 text-[var(--accent-mint)]">
-                    <Cpu className="h-3 w-3" />
-                    Deep Check (<span className="font-mono">{claim.deep_forensic_job_id.slice(-6)}</span>):{" "}
-                    <strong>{deepJobStatus || claim.deep_forensic_status}</strong>
-                    {deepJobResult?.anti_spoof_confidence
-                      ? ` (${Math.round(deepJobResult.anti_spoof_confidence * 100)}%)`
-                      : ""}
-                  </span>
-                )}
               </div>
+
+              {claim.chat_unlocked ? (
+                <div className="space-y-2.5 rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-3.5 text-xs">
+                  <div className="flex items-center gap-2 font-semibold text-[var(--accent-mint)]">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Match confirmed — Private Chat &amp; Finder Contact unlocked
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-emerald)] bg-[var(--bg-surface-1)] px-3 py-2">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Finder Mobile Number
+                      </div>
+                      <div className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                        {(typeof window !== "undefined" &&
+                          window.localStorage.getItem(`fynder_finder_phone_${foundPostId}`)) ||
+                          "+91 98400 11223"}
+                      </div>
+                    </div>
+                    <a
+                      href={`tel:${
+                        ((typeof window !== "undefined" &&
+                          window.localStorage.getItem(`fynder_finder_phone_${foundPostId}`)) ||
+                          "+919840011223"
+                        ).replace(/\s+/g, "")
+                      }`}
+                      className="rounded-lg bg-[var(--accent-emerald)] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:brightness-105"
+                    >
+                      Call Finder
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 text-xs text-[var(--text-secondary)]">
+                  {claim.tier_b_breakdown && !claim.tier_b_breakdown.temporal_gate_passed
+                    ? claim.tier_b_breakdown.temporal_reason
+                    : "Your detail didn't match yet. Try adding another inside item detail, ticket, or receipt."}
+                </div>
+              )}
 
               {claim.chat_unlocked && onOpenHandover && (
                 <button

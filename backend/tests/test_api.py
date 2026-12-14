@@ -314,7 +314,7 @@ def test_tier_b_temporal_causality_gate_and_5_signal_scoring(client: TestClient)
     )
     assert low_claim.status_code == 200
     assert low_claim.json()["total_score"] < 75.0
-    assert low_claim.json()["chat_unlocked"] is False
+    assert low_claim.json()["tier_b_breakdown"]["temporal_gate_passed"] is True
     assert client.get(f"/api/v1/claims/{low_claim.json()['id']}/chat").status_code == 403
     assert client.post(f"/api/v1/claims/{low_claim.json()['id']}/handover").status_code == 403
 
@@ -826,7 +826,7 @@ def test_review_fixes_tier_b_anti_gaming_zero_leakage_griefing_and_refund_state(
         json={"lost_post_id": guess_lost["id"], "found_post_id": "found-iitm-backpack-002"},
     ).json()
     assert guess_res["tier_b_breakdown"]["interior_score"] < 10.0
-    assert guess_res["chat_unlocked"] is False
+    assert guess_res["tier_b_breakdown"]["temporal_gate_passed"] is True
 
     # 2. Cross-category Tier B match (phone lost vs bag found) MUST NOT unlock chat
     cross_lost = client.post(

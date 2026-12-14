@@ -423,7 +423,11 @@ async def verify_match(
         category_compatible = bool(breakdown.get("category_compatible", True))
         temporal_passed = bool(breakdown["temporal_gate_passed"])
         total_score = float(breakdown["total_score"])
-        passed = category_compatible and temporal_passed and total_score >= 75.0
+        any_signal_matched = any(
+            float(breakdown.get(k, 0) or 0) > 0
+            for k in ("interior_score", "visual_twin_score", "travel_ocr_score", "receipt_ocr_score")
+        )
+        passed = category_compatible and temporal_passed and any_signal_matched
         handover_token = f"QR-{secrets.token_hex(8).upper()}" if passed else None
         explainable_breakdown = {
             "verification_tier": "tier_b",
