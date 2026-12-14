@@ -71,7 +71,7 @@ export const GlassCard = forwardRef(function GlassCard(
   return (
     <Tag
       ref={ref}
-      className={`relative overflow-hidden rounded-[18px] border backdrop-blur-xl ${variantClass} ${paddingClass} ${interactiveClass} ${className}`}
+      className={`relative overflow-hidden rounded-[22px] border backdrop-blur-2xl ${variantClass} ${paddingClass} ${interactiveClass} ${className}`}
       {...motionProps}
       {...rest}
     >

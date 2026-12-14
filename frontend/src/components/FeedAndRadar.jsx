@@ -390,20 +390,25 @@ export default function FeedAndRadar({
         </div>
       )}
 
-      {/* Calm Civic Trust Banner */}
+      {/* Modern Bento Hero Banner */}
       <GlassCard
         variant="elevated"
         padding="md"
-        className="flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center"
+        className="flex flex-col justify-between gap-4 bg-gradient-to-br from-[var(--bg-glass-elevated)] via-[var(--bg-glass-elevated)] to-[var(--accent-primary-soft)] p-5 sm:flex-row sm:items-center sm:p-6"
       >
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-emerald)]">
-            <ShieldCheck className="h-4 w-4" />
-            <span>Community Lost &amp; Found</span>
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-mint)]">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Zero-Leakage Lost &amp; Found</span>
           </div>
-          <h2 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-xl">
-            Photos stay blurred until ownership is verified.
+          <h2 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+            Photos stay frosted until ownership is verified.
           </h2>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[var(--text-muted)]">
+            <span>• Translucent Mosaic Privacy</span>
+            <span>• Protected Meetup Escrow</span>
+            <span>• Smart QR Tags</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2.5">

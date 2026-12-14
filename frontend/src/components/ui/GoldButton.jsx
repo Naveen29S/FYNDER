@@ -11,15 +11,15 @@ function renderButtonIcon(IconOrEl) {
 
 const VARIANT_CLASSES = {
   primary:
-    "bg-[var(--accent-primary)] text-[var(--text-inverse)] border-transparent shadow-sm hover:bg-[var(--accent-primary-hover)] active:opacity-95",
+    "bg-gradient-to-b from-indigo-500 to-indigo-600 text-white border-indigo-400/20 shadow-[0_6px_18px_-4px_rgba(79,70,229,0.45)] hover:from-indigo-500 hover:to-indigo-700 active:opacity-95",
   emerald:
-    "bg-[var(--accent-emerald)] text-white border-transparent shadow-sm hover:brightness-105 active:brightness-95",
+    "bg-gradient-to-b from-teal-500 to-teal-600 text-white border-teal-400/20 shadow-[0_6px_18px_-4px_rgba(13,148,136,0.42)] hover:brightness-105 active:brightness-95",
   amber:
-    "bg-[var(--accent-gold)] text-white border-transparent shadow-sm hover:bg-[var(--accent-gold-hover)] active:opacity-95",
+    "bg-gradient-to-b from-amber-500 to-amber-600 text-white border-amber-400/25 shadow-[0_6px_18px_-4px_rgba(245,158,11,0.40)] hover:brightness-105 active:opacity-95",
   ghost:
-    "bg-[var(--bg-surface-1)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-2)] hover:border-[var(--accent-primary)]",
+    "bg-[var(--bg-surface-1)]/90 text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-surface-2)] hover:border-[var(--accent-primary)]",
   outline:
-    "bg-transparent text-[var(--accent-primary)] dark:text-sky-300 border-[var(--border-subtle)] hover:bg-[var(--accent-primary-soft)]",
+    "bg-transparent text-[var(--accent-primary)] dark:text-indigo-300 border-[var(--border-subtle)] hover:bg-[var(--accent-primary-soft)]",
   danger:
     "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20"
 };

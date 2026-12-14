@@ -299,24 +299,26 @@ export default function App() {
           aria-label="Primary sections"
           className="mx-auto hidden max-w-7xl items-center gap-1.5 overflow-x-auto whitespace-nowrap border-t border-[var(--border-subtle)] px-4 py-2 sm:flex sm:px-6"
         >
-          {TABS.map(({ id, label, icon: Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveTab(id)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors duration-300 ${
-                  active
-                    ? "bg-[var(--accent-primary)] text-[var(--text-inverse)] shadow-sm"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
+          <div className="inline-flex items-center gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/75 p-1">
+            {TABS.map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-300 ${
+                    active
+                      ? "bg-[var(--bg-surface-1)] text-[var(--accent-primary)] shadow-sm ring-1 ring-[var(--border-subtle)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? "text-[var(--accent-emerald)]" : ""}`} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
       </header>
 
