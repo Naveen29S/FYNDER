@@ -539,13 +539,13 @@ export default function FeedAndRadar({
             </StatusPill>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid min-w-0 gap-3 md:grid-cols-2">
             {enrichedAiMatches.map((match) => (
               <div
                 key={match.found_post_id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 sm:flex-row sm:items-center"
+                className="flex min-w-0 flex-col justify-between gap-3 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3.5 sm:flex-row sm:items-center"
               >
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusPill tone="gold" size="xs">
                       {Math.round(Number(match.confidence_score || 0))}% Match
@@ -554,11 +554,11 @@ export default function FeedAndRadar({
                       {match.category}
                     </StatusPill>
                   </div>
-                  <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                  <div className="break-words text-xs font-semibold text-[var(--text-primary)]">
                     {match.matchedLostTitle} &harr; {match.found_location}
                   </div>
                   {Array.isArray(match.match_reasons) && match.match_reasons.length > 0 && (
-                    <div className="truncate text-[11px] text-[var(--text-muted)]">
+                    <div className="break-words text-[11px] text-[var(--text-muted)]">
                       {match.match_reasons.join(" • ")}
                     </div>
                   )}
@@ -575,7 +575,7 @@ export default function FeedAndRadar({
                     })
                   }
                   leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
-                  className="shrink-0"
+                  className="w-full shrink-0 sm:w-auto"
                 >
                   Verify Match
                 </GoldButton>

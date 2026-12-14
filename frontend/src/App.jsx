@@ -213,14 +213,14 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
           {/* Brand */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <img
               src="/icon.svg"
               alt="FYNDER Logo"
-              className="h-9 w-9 rounded-2xl border border-[var(--border-subtle)] shadow-sm"
+              className="h-8 w-8 rounded-xl border border-[var(--border-subtle)] shadow-sm sm:h-9 sm:w-9 sm:rounded-2xl"
             />
             <div>
-              <h1 className="font-display text-base font-bold tracking-tight text-[var(--text-primary)] sm:text-lg">
+              <h1 className="font-display text-sm font-bold tracking-tight text-[var(--text-primary)] sm:text-lg">
                 FYNDER
               </h1>
               <p className="hidden text-[11px] text-[var(--text-muted)] sm:block">
@@ -236,8 +236,10 @@ export default function App() {
               size="sm"
               onClick={() => setLostModalOpen(true)}
               leftIcon={<PlusCircle className="h-3.5 w-3.5" />}
+              className="whitespace-nowrap px-2.5 text-[11px] sm:px-3 sm:text-xs"
             >
-              Report Lost
+              <span className="sm:hidden">Lost</span>
+              <span className="hidden sm:inline">Report Lost</span>
             </GoldButton>
 
             <GoldButton
@@ -245,8 +247,10 @@ export default function App() {
               size="sm"
               onClick={() => setFoundModalOpen(true)}
               leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+              className="whitespace-nowrap px-2.5 text-[11px] sm:px-3 sm:text-xs"
             >
-              I Found Item
+              <span className="sm:hidden">Found</span>
+              <span className="hidden sm:inline">I Found Item</span>
             </GoldButton>
 
             <button
@@ -290,10 +294,10 @@ export default function App() {
           </div>
         </div>
 
-        {/* Clean Single-Row Navigation Tabs */}
+        {/* Clean Single-Row Navigation Tabs (Desktop/Tablet; mobile uses bottom nav bar) */}
         <nav
           aria-label="Primary sections"
-          className="mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto whitespace-nowrap border-t border-[var(--border-subtle)] px-4 py-2 sm:px-6"
+          className="mx-auto hidden max-w-7xl items-center gap-1.5 overflow-x-auto whitespace-nowrap border-t border-[var(--border-subtle)] px-4 py-2 sm:flex sm:px-6"
         >
           {TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
