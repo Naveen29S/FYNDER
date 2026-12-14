@@ -363,11 +363,22 @@ export async function apiRequest(
 
     const reqHeaders = new Headers(headers);
     reqHeaders.set("X-Request-ID", traceId);
-    if (!omitAuth && authState?.user?.id) {
-      reqHeaders.set("X-User-Id", authState.user.id);
-      if (authState.accessToken) {
-        reqHeaders.set("Authorization", `Bearer ${authState.accessToken}`);
-      } else if (authState.gatewayApiKey) {
+    if (!omitAuth) {
+      let storedToken = "";
+      if (typeof window !== "undefined") {
+        try {
+          storedToken = window.localStorage.getItem("fynder_token") || "";
+        } catch {
+          storedToken = "";
+        }
+      }
+      const bearerToken = authState?.accessToken || storedToken;
+      if (authState?.user?.id) {
+        reqHeaders.set("X-User-Id", authState.user.id);
+      }
+      if (bearerToken) {
+        reqHeaders.set("Authorization", `Bearer ${bearerToken}`);
+      } else if (authState?.gatewayApiKey && authState?.user?.id) {
         reqHeaders.set("X-Api-Key", authState.gatewayApiKey);
         reqHeaders.set("X-Role", authState.user.role);
         if (authState.user.venue_id) {
@@ -653,4 +664,96 @@ export function getHealthLive() {
 
 export function getHealthReady() {
   return apiRequest("/health/ready", { rootRelative: true });
+}
+
+// --- FYNDER v2.0 Additive API Helpers ---
+
+export function registerUser(payload) {
+  return apiRequest("/auth/register", { method: "POST", body: payload, omitAuth: true });
+}
+
+export function loginUser(payload) {
+  return apiRequest("/auth/login", { method: "POST", body: payload, omitAuth: true });
+}
+
+export function fetchMe() {
+  return apiRequest("/auth/me");
+}
+
+export function fetchSafeDropVenues({ city = "", venueType = "" } = {}) {
+  const qs = new URLSearchParams();
+  if (city) qs.set("city", city);
+  if (venueType) qs.set("venue_type", venueType);
+  const query = qs.toString();
+  return apiRequest(`/venues/safe-drop${query ? `?${query}` : ""}`);
+}
+
+export function updateLostAlert(itemId, payload) {
+  return apiRequest(`/items/lost/${encodeURIComponent(itemId)}`, {
+    method: "PATCH",
+    body: payload
+  });
+}
+
+export function getCustodyReceiptUrl(itemId) {
+  return resolveApiUrl(`/items/found/${encodeURIComponent(itemId)}/receipt.pdf`);
+}
+
+export function createProxyQr(claimId, payload) {
+  return apiRequest(`/claims/${encodeURIComponent(claimId)}/proxy-qr`, {
+    method: "POST",
+    body: payload
+  });
+}
+
+export function fetchDisputes({ status = "" } = {}) {
+  const qs = new URLSearchParams();
+  if (status) qs.set("status", status);
+  const query = qs.toString();
+  return apiRequest(`/disputes${query ? `?${query}` : ""}`);
+}
+
+export function createDispute(payload) {
+  return apiRequest("/disputes", { method: "POST", body: payload });
+}
+
+export function resolveDispute(disputeId, payload) {
+  return apiRequest(`/disputes/${encodeURIComponent(disputeId)}/resolve`, {
+    method: "PATCH",
+    body: payload
+  });
+}
+
+export function updateSmartTag(tagId, payload) {
+  return apiRequest(`/tags/${encodeURIComponent(tagId)}`, {
+    method: "PATCH",
+    body: payload
+  });
+}
+
+export function getVenueExportCsvUrl(venueId = "") {
+  const qs = venueId ? `?venue_id=${encodeURIComponent(venueId)}` : "";
+  return resolveApiUrl(`/venue/export.csv${qs}`);
+}
+
+// --- FYNDER Wave 6 — Commercial SaaS & AI Match Helpers ---
+
+export function getSaasPlans() {
+  return apiRequest("/saas/plans");
+}
+
+export function onboardVenueSaas(payload) {
+  return apiRequest("/saas/onboard", {
+    method: "POST",
+    body: payload
+  });
+}
+
+export function getPlatformRevenue() {
+  return apiRequest("/saas/revenue");
+}
+
+export function getAiMatchCandidates({ lostPostId = "" } = {}) {
+  const qs = lostPostId ? `?lost_post_id=${encodeURIComponent(lostPostId)}` : "";
+  return apiRequest(`/items/matches${qs}`);
 }

@@ -5,13 +5,23 @@ import {
   Clock,
   Coins,
   Copy,
+  ExternalLink,
   QrCode,
   RotateCcw,
-  ShieldCheck
+  ShieldCheck,
+  UserCheck,
+  Wallet
 } from "lucide-react";
 import ModalShell from "./ModalShell";
-import { executeHandover, getEscrowStatus, triggerAutoRefund } from "../../services/api";
-import { DeterministicQrSvg } from "../../utils/qrMatrix";
+import { StatusPill, useToast } from "../ui/index.js";
+import { createProxyQr, executeHandover, getEscrowStatus, triggerAutoRefund } from "../../services/api";
+import {
+  connectPolygonWallet,
+  getWalletState,
+  hasBrowserWallet,
+  releaseBountyOnChain
+} from "../../services/web3Wallet";
+import { BackendQrSvg, DeterministicQrSvg } from "../../utils/qrMatrix";
 
 function formatCountdown(totalSeconds) {
   const sec = Math.max(0, Math.floor(totalSeconds || 0));
@@ -30,6 +40,7 @@ export default function DualQrHandoverModal({
   lostPost = null,
   onSettled
 }) {
+  const toast = useToast();
   const targetItemId = claim?.lost_post_id || lostPost?.id || "";
   const [escrow, setEscrow] = useState(null);
   const [escrowMissing, setEscrowMissing] = useState(false);
@@ -44,6 +55,20 @@ export default function DualQrHandoverModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Polygon Amoy Web3 Wallet state
+  const [walletState, setWalletState] = useState(null);
+  const [walletConnecting, setWalletConnecting] = useState(false);
+  const [onChainBusy, setOnChainBusy] = useState(false);
+  const [onChainResult, setOnChainResult] = useState(null);
+
+  // Trusted Delegate Pickup (Inter-City) tab state
+  const [activeTab, setActiveTab] = useState("direct"); // "direct" | "proxy"
+  const [delegateName, setDelegateName] = useState("");
+  const [delegateLast4, setDelegateLast4] = useState("");
+  const [proxyQr, setProxyQr] = useState(null);
+  const [proxyLoading, setProxyLoading] = useState(false);
+  const [copiedProxyToken, setCopiedProxyToken] = useState(false);
+
   useEffect(() => {
     if (!open) return;
     setError("");
@@ -52,6 +77,15 @@ export default function DualQrHandoverModal({
     setFinderConfirmed(true);
     setEscrow(null);
     setEscrowMissing(false);
+    setActiveTab("direct");
+    setProxyQr(null);
+    setDelegateName("");
+    setDelegateLast4("");
+    setOnChainResult(null);
+
+    getWalletState()
+      .then((ws) => setWalletState(ws))
+      .catch(() => {});
 
     if (!targetItemId) return;
     getEscrowStatus(targetItemId)
@@ -63,7 +97,7 @@ export default function DualQrHandoverModal({
         if (err?.status === 404) {
           setEscrowMissing(true);
         } else {
-          setError(err?.detail || err?.message || "Could not load escrow state.");
+          setError(err?.detail || err?.message || "Could not load protected reward state.");
         }
       });
   }, [open, targetItemId, claim?.handover_token]);
@@ -87,7 +121,7 @@ export default function DualQrHandoverModal({
   const handleHandover = async (e) => {
     e.preventDefault();
     if (!claim?.id) {
-      setError("A verified claim is required before Dual-QR handover can execute.");
+      setError("Ownership verification must pass before a Pickup QR handover can finish.");
       return;
     }
     setError("");
@@ -109,7 +143,7 @@ export default function DualQrHandoverModal({
       }
       if (onSettled) onSettled({ type: "handover", receipt: res });
     } catch (err) {
-      setError(err?.detail || err?.message || "Dual-QR handover failed.");
+      setError(err?.detail || err?.message || "Pickup handover failed.");
     } finally {
       setLoading(false);
     }
@@ -132,58 +166,153 @@ export default function DualQrHandoverModal({
     }
   };
 
+  const handleCopyProxyToken = () => {
+    if (!proxyQr?.proxy_qr_token || !navigator.clipboard) return;
+    navigator.clipboard.writeText(proxyQr.proxy_qr_token).then(() => {
+      setCopiedProxyToken(true);
+      setTimeout(() => setCopiedProxyToken(false), 1500);
+    });
+  };
+
+  const handleGenerateProxyQr = async (e) => {
+    e.preventDefault();
+    if (!claim?.id) {
+      setError("A verified claim is required before issuing a Delegate Pickup QR.");
+      return;
+    }
+    const cleanName = delegateName.trim();
+    const cleanLast4 = delegateLast4.trim();
+    if (cleanName.length < 2) {
+      setError("Delegate name must be at least 2 characters.");
+      return;
+    }
+    if (!/^\d{4}$/.test(cleanLast4)) {
+      setError("Delegate ID last 4 digits must be exactly 4 digits.");
+      return;
+    }
+    setError("");
+    setProxyLoading(true);
+    try {
+      const res = await createProxyQr(claim.id, {
+        delegate_name: cleanName,
+        delegate_last4: cleanLast4,
+        expires_in_hours: 24
+      });
+      setProxyQr(res);
+    } catch (err) {
+      setError(err?.detail || err?.message || "Failed to generate Delegate Pickup QR.");
+    } finally {
+      setProxyLoading(false);
+    }
+  };
+
+  const handleConnectPolygonWallet = async () => {
+    setError("");
+    setWalletConnecting(true);
+    try {
+      const res = await connectPolygonWallet();
+      const fresh = await getWalletState();
+      setWalletState({ ...fresh, ...res });
+      if (res.connected) {
+        toast.success(
+          "Polygon Wallet Connected",
+          `${res.address?.slice(0, 6)}...${res.address?.slice(-4)} on Chain ${res.chainId}`
+        );
+      } else {
+        toast.info(
+          "Sandbox Escrow Mode",
+          "No MetaMask extension detected — using sandbox escrow fallback."
+        );
+      }
+    } catch (err) {
+      const msg = err?.message || "Wallet connection cancelled.";
+      setError(msg);
+      toast.error("Wallet Error", msg);
+    } finally {
+      setWalletConnecting(false);
+    }
+  };
+
+  const handleReleaseOnChain = async () => {
+    setError("");
+    setOnChainBusy(true);
+    try {
+      const res = await releaseBountyOnChain({
+        itemId: targetItemId,
+        finderAddress: finderWallet.trim() || walletState?.address || "",
+        handoverCode: ownerQrToken.trim() || claim?.handover_token || ""
+      });
+      setOnChainResult(res);
+      if (res.mode === "polygon_amoy" && res.txHash) {
+        toast.success("On-Chain Release Confirmed", `Polygon Amoy tx ${res.txHash.slice(0, 10)}...`);
+      } else {
+        toast.info(
+          "Sandbox Fallback Executed",
+          "Prepared zero-PII handover hash without an active MetaMask contract."
+        );
+      }
+    } catch (err) {
+      const msg = err?.shortMessage || err?.message || "On-chain releaseBounty failed.";
+      setError(msg);
+      toast.error("On-Chain Release Failed", msg);
+    } finally {
+      setOnChainBusy(false);
+    }
+  };
+
   const qrValue = claim?.handover_token || `NO-TOKEN-${targetItemId || "NONE"}`;
 
   return (
     <ModalShell
       open={open}
       onClose={onClose}
-      title="Dual-QR Handover & 14-Day Escrow Settlement"
-      subtitle="Atomic 85% Finder / 15% FYNDER bounty split + zero-PII handoverHash + 14-day time-locked auto-refund."
+      title="Pickup Verification & Reward Release"
+      subtitle="85% Finder / 15% Platform reward split with 14-day automatic refund protection."
       badge={
         escrow ? (
-          <span
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
+          <StatusPill
+            tone={
               escrow.status === "released"
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                ? "emerald"
                 : escrow.status === "refunded"
-                  ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                  : "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
-            }`}
+                  ? "gold"
+                  : "info"
+            }
+            size="xs"
           >
-            Escrow: {escrow.status}
-          </span>
+            Reward: {escrow.status}
+          </StatusPill>
         ) : null
       }
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4">
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* 14-Day Escrow Countdown & Split Card */}
+        {/* 14-Day Protected Reward Countdown & Split Card */}
         {escrow ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  <Clock className="h-3.5 w-3.5 text-amber-400" />
-                  14-Day Time-Locked Auto-Refund Window
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  <Clock className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                  14-Day Auto-Refund Window
                 </div>
-                <div className="mt-1 font-mono text-xl font-bold text-white tabular-nums">
+                <div className="mt-1 font-mono text-xl font-bold text-[var(--text-primary)] tabular-nums">
                   {escrow.status === "locked"
                     ? formatCountdown(secondsLeft)
                     : escrow.status === "refunded"
                       ? "EXPIRED -> 100% REFUNDED"
-                      : "SETTLED ON HANDOVER"}
+                      : "RELEASED ON PICKUP"}
                 </div>
-                <div className="mt-0.5 text-[11px] text-slate-400">
-                  Mode: <span className="text-cyan-300">{escrow.mode}</span> ({escrow.execution_mode}) &bull;
-                  Expires: {new Date(escrow.expires_at).toLocaleString()}
+                <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                  Mode: <span className="font-medium text-[var(--accent-primary)]">{escrow.mode}</span> (
+                  {escrow.execution_mode}) &bull; Expires: {new Date(escrow.expires_at).toLocaleString()}
                 </div>
               </div>
 
@@ -192,150 +321,291 @@ export default function DualQrHandoverModal({
                   type="button"
                   onClick={handleSimulateExpiry}
                   disabled={loading}
-                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+                  className="flex items-center gap-1.5 rounded-xl border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-3 py-2 text-xs font-semibold text-[var(--accent-gold)] transition hover:brightness-95 disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Simulate Expiry (14-Day Auto-Refund)
+                  Test 14-Day Auto-Refund
                 </button>
               )}
             </div>
 
             <div className="mt-4 grid grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-lg border border-slate-800 bg-slate-900/90 p-2.5">
-                <div className="text-[11px] text-slate-400">Total Locked</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5">
+                <div className="text-[11px] text-[var(--text-muted)]">Protected Reward</div>
+                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)] tabular-nums">
                   ₹{Number(escrow.amount_inr).toLocaleString("en-IN")}
                 </div>
               </div>
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 p-2.5">
-                <div className="text-[11px] text-emerald-300">Finder Share (85%)</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-emerald-300 tabular-nums">
+              <div className="rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-2.5">
+                <div className="text-[11px] text-[var(--accent-mint)]">Finder Share (85%)</div>
+                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--accent-mint)] tabular-nums">
                   ₹{Number(escrow.finder_share_inr).toLocaleString("en-IN")}
                 </div>
               </div>
-              <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/30 p-2.5">
-                <div className="text-[11px] text-cyan-300">FYNDER Fee (15%)</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-cyan-300 tabular-nums">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-primary-soft)] p-2.5">
+                <div className="text-[11px] text-[var(--accent-primary)]">Platform Fee (15%)</div>
+                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--accent-primary)] tabular-nums">
                   ₹{Number(escrow.platform_fee_inr).toLocaleString("en-IN")}
                 </div>
               </div>
             </div>
 
             {(escrow.tx_hash || escrow.handover_hash) && (
-              <div className="mt-3 space-y-1 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 font-mono text-[11px] text-slate-300">
+              <div className="mt-3 space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 font-mono text-[11px] text-[var(--text-secondary)]">
                 {escrow.tx_hash && (
                   <div className="truncate">
-                    <span className="text-slate-500">tx_hash:</span> {escrow.tx_hash}
+                    <span className="text-[var(--text-muted)]">tx_hash:</span> {escrow.tx_hash}
                   </div>
                 )}
                 {escrow.handover_hash && (
                   <div className="truncate">
-                    <span className="text-slate-500">handover_hash (zero-PII):</span> {escrow.handover_hash}
+                    <span className="text-[var(--text-muted)]">pickup_proof:</span> {escrow.handover_hash}
                   </div>
                 )}
               </div>
             )}
           </div>
         ) : escrowMissing ? (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs text-slate-300">
-            No bounty escrow attached (₹0 voluntary reward). Dual-QR handover still records zero-PII handover
-            proof and closes the recovery case.
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 text-xs text-[var(--text-secondary)]">
+            No reward attached (₹0 voluntary reward). Pickup QR still confirms safe handover and closes the case.
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-300">
-            <div className="font-semibold text-white">Dual-QR Settlement Awaits Verified Claim</div>
-            <p className="mt-1 text-slate-400">
-              Complete Tier A or Tier B verification in &ldquo;AI Verify &amp; Escrow&rdquo; first to issue an
-              Owner Handover QR token. While unclaimed, you can inspect the 14-day timer or trigger{" "}
-              <strong className="text-amber-300">Simulate Expiry</strong> above.
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-4 text-xs text-[var(--text-secondary)]">
+            <div className="font-semibold text-[var(--text-primary)]">Pickup QR Ready After Ownership Match</div>
+            <p className="mt-1">
+              Complete Quick Match or Detail Check in &ldquo;Claims&rdquo; first to issue a Pickup QR code. While
+              unclaimed, you can view the 14-day timer or test{" "}
+              <strong className="text-[var(--accent-gold)]">14-Day Auto-Refund</strong> above.
             </p>
           </div>
         )}
 
-        {/* Dual-QR Handover Section */}
-        {handoverReceipt ? (
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-100">
-            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+        {/* Handover Mode Tabs */}
+        {claim && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("direct")}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "direct"
+                  ? "border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              In-Person Pickup QR
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("proxy")}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "proxy"
+                  ? "border-[var(--border-gold)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              Trusted Delegate Pickup
+            </button>
+          </div>
+        )}
+
+        {/* Trusted Delegate Pickup Section */}
+        {claim && activeTab === "proxy" ? (
+          <div className="space-y-4 rounded-2xl border border-[var(--border-gold)] bg-[var(--bg-surface-2)]/70 p-4">
+            <div className="flex items-start gap-2.5 text-xs">
+              <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-gold)]" />
+              <div>
+                <div className="font-semibold text-[var(--text-primary)]">Trusted Delegate Pickup (24h)</div>
+                <p className="mt-0.5 text-[var(--text-secondary)]">
+                  Issue a single-use, 24-hour pickup QR for a trusted friend or courier verified by their ID last 4
+                  digits.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleGenerateProxyQr} className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs text-[var(--text-secondary)]">Delegate Full Name *</span>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={delegateName}
+                  onChange={(e) => setDelegateName(e.target.value)}
+                  placeholder="e.g. Rohan Nair"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs text-[var(--text-secondary)]">Delegate ID Last-4 Digits *</span>
+                <input
+                  type="text"
+                  required
+                  inputMode="numeric"
+                  pattern="\d{4}"
+                  maxLength={4}
+                  value={delegateLast4}
+                  onChange={(e) => setDelegateLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  placeholder="4821"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
+                />
+              </label>
+
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={proxyLoading || !claim.chat_unlocked}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-gold)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[var(--accent-gold-hover)] disabled:opacity-45"
+                >
+                  <UserCheck className="h-4 w-4" />
+                  {proxyLoading ? "Generating Pickup QR..." : "Generate 24h Delegate Pickup QR"}
+                </button>
+              </div>
+            </form>
+
+            {proxyQr && (
+              <div className="grid gap-4 rounded-xl border border-[var(--border-emerald)] bg-[var(--bg-surface-1)] p-3.5 sm:grid-cols-[auto_1fr]">
+                <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5">
+                  <BackendQrSvg
+                    svgMarkup={proxyQr.qr_svg}
+                    fallbackValue={proxyQr.proxy_qr_token}
+                    size={132}
+                  />
+                  <div className="mt-2 flex items-center gap-1.5 font-mono text-[10px] text-[var(--accent-gold)]">
+                    <span className="max-w-[120px] truncate">{proxyQr.proxy_qr_token}</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyProxyToken}
+                      aria-label="Copy delegate QR code"
+                      className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {copiedProxyToken && <span className="mt-0.5 text-[10px] text-[var(--accent-mint)]">Copied</span>}
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center gap-1.5 font-semibold text-[var(--accent-mint)]">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Delegate Pickup QR Issued
+                  </div>
+                  <div className="grid gap-1 text-[var(--text-secondary)]">
+                    <div>
+                      <span className="text-[var(--text-muted)]">Delegate:</span>{" "}
+                      <strong className="text-[var(--text-primary)]">{proxyQr.delegate_name}</strong> (ID ****
+                      {proxyQr.delegate_last4})
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-muted)]">Expires:</span>{" "}
+                      <span className="font-mono text-[var(--accent-gold)]">
+                        {proxyQr.expires_at ? new Date(proxyQr.expires_at).toLocaleString() : "24h"}
+                      </span>
+                    </div>
+                    <div className="truncate font-mono text-[11px]">
+                      <span className="text-[var(--text-muted)]">pickup_code:</span>{" "}
+                      <span className="text-[var(--accent-primary)]">{proxyQr.proxy_qr_token}</span>
+                    </div>
+                    <div className="truncate font-mono text-[11px]">
+                      <span className="text-[var(--text-muted)]">auth_hash:</span>{" "}
+                      <span className="text-[var(--accent-mint)]">{proxyQr.proxy_auth_hash}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : handoverReceipt ? (
+          <div className="rounded-2xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-4 text-xs text-[var(--text-primary)]">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--accent-mint)]">
               <CheckCircle2 className="h-5 w-5" />
-              Dual-QR Handover Completed &amp; Escrow Released!
+              Pickup Confirmed &amp; Reward Released!
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-3">
               <div>
-                <span className="text-slate-400">Finder Payout (85%):</span>{" "}
-                <strong className="font-mono text-emerald-300">₹{handoverReceipt.finder_share_inr}</strong>
+                <span className="text-[var(--text-secondary)]">Finder Payout (85%):</span>{" "}
+                <strong className="font-mono text-[var(--accent-mint)]">₹{handoverReceipt.finder_share_inr}</strong>
               </div>
               <div>
-                <span className="text-slate-400">Platform Fee (15%):</span>{" "}
-                <strong className="font-mono text-cyan-300">₹{handoverReceipt.platform_fee_inr}</strong>
+                <span className="text-[var(--text-secondary)]">Platform Fee (15%):</span>{" "}
+                <strong className="font-mono text-[var(--accent-primary)]">₹{handoverReceipt.platform_fee_inr}</strong>
               </div>
               <div>
-                <span className="text-slate-400">Mode:</span>{" "}
-                <strong className="font-mono text-white">{handoverReceipt.execution_mode}</strong>
+                <span className="text-[var(--text-secondary)]">Mode:</span>{" "}
+                <strong className="font-mono text-[var(--text-primary)]">{handoverReceipt.execution_mode}</strong>
               </div>
             </div>
-            <div className="mt-2 space-y-1 font-mono text-[11px] text-slate-300">
+            <div className="mt-2 space-y-1 font-mono text-[11px] text-[var(--text-secondary)]">
               <div className="truncate">handoverHash: {handoverReceipt.handover_hash}</div>
               <div className="truncate">txHash: {handoverReceipt.tx_hash}</div>
             </div>
           </div>
         ) : claim ? (
-          <form onSubmit={handleHandover} className="grid gap-4 rounded-xl border border-slate-800 bg-slate-950/70 p-4 sm:grid-cols-[auto_1fr]">
-            <div className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-900 p-3">
-              <DeterministicQrSvg value={qrValue} size={136} label="Owner Handover QR" />
-              <div className="mt-2 flex items-center gap-1.5 font-mono text-[11px] text-cyan-300">
+          <form
+            onSubmit={handleHandover}
+            className="grid gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-4 sm:grid-cols-[auto_1fr]"
+          >
+            <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3">
+              <DeterministicQrSvg value={qrValue} size={136} label="Owner Pickup QR" />
+              <div className="mt-2 flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent-primary)]">
                 <QrCode className="h-3.5 w-3.5" />
                 <span>{claim.handover_token || "LOCKED"}</span>
                 {claim.handover_token && (
                   <button
                     type="button"
                     onClick={handleCopyToken}
-                    aria-label="Copy handover token"
-                    className="rounded p-0.5 text-slate-400 hover:text-white"
+                    aria-label="Copy pickup code"
+                    className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <Copy className="h-3 w-3" />
                   </button>
                 )}
               </div>
-              {copiedToken && <span className="mt-0.5 text-[10px] text-emerald-400">Copied</span>}
+              {copiedToken && <span className="mt-0.5 text-[10px] text-[var(--accent-mint)]">Copied</span>}
             </div>
 
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                <ShieldCheck className="h-4 w-4 text-cyan-400" />
-                Confirm Mutual Physical Handover
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--accent-emerald)]" />
+                Confirm Safe In-Person Pickup
               </div>
 
               <label className="block space-y-1">
-                <span className="text-xs text-slate-300">Owner Handover QR Token *</span>
+                <span className="text-xs text-[var(--text-secondary)]">Owner Pickup QR Code *</span>
                 <input
                   type="text"
                   required
                   value={ownerQrToken}
                   onChange={(e) => setOwnerQrToken(e.target.value)}
                   placeholder="QR-..."
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs text-slate-300">Finder Payout Wallet (Optional in Sandbox; Polygon Addr in Live Web3)</span>
+                <span className="text-xs text-[var(--text-secondary)]">
+                  Finder Payout Account (Optional — defaults to finder profile)
+                </span>
                 <input
                   type="text"
                   value={finderWallet}
                   onChange={(e) => setFinderWallet(e.target.value)}
                   placeholder="0x3333... (defaults to finder profile)"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </label>
 
-              <label className="flex items-center gap-2 text-xs text-slate-200">
+              <label className="flex items-center gap-2 text-xs text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={finderConfirmed}
                   onChange={(e) => setFinderConfirmed(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                  className="h-4 w-4 rounded border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--accent-emerald)]"
                 />
-                Finder Dual-QR Scan Confirmed at Meetup
+                Both Owner and Finder scanned Pickup QR at meetup
               </label>
 
               <button
@@ -347,27 +617,102 @@ export default function DualQrHandoverModal({
                   escrow?.status === "released" ||
                   escrow?.status === "refunded"
                 }
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-45"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-emerald)] px-4 py-2 text-xs font-semibold text-white transition hover:brightness-105 disabled:opacity-45"
               >
                 <Coins className="h-4 w-4" />
                 {loading
-                  ? "Settling Escrow..."
+                  ? "Releasing Reward..."
                   : claim.status === "handed_over"
-                    ? "Already Handed Over"
-                    : "Release 85% Finder / 15% FYNDER Escrow"}
+                    ? "Pickup Completed"
+                    : "Confirm Pickup & Release Reward"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleReleaseOnChain}
+                disabled={onChainBusy || !claim.chat_unlocked}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] px-4 py-2 text-xs font-semibold text-[var(--accent-gold)] transition hover:brightness-95 disabled:opacity-45"
+              >
+                <Wallet className="h-4 w-4" />
+                {onChainBusy
+                  ? "Submitting Polygon Amoy Tx..."
+                  : "Release Bounty On-Chain (Polygon Amoy)"}
               </button>
             </div>
           </form>
         ) : (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-300">
-            <div className="font-semibold text-white">Dual-QR Settlement Awaits Verified Claim</div>
-            <p className="mt-1 text-slate-400">
-              Complete Tier A or Tier B verification in &ldquo;AI Verify &amp; Escrow&rdquo; first to issue an
-              Owner Handover QR token. While unclaimed, you can inspect the 14-day timer or trigger{" "}
-              <strong className="text-amber-300">Simulate Expiry</strong> above.
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-4 text-xs text-[var(--text-secondary)]">
+            <div className="font-semibold text-[var(--text-primary)]">Pickup QR Ready After Ownership Match</div>
+            <p className="mt-1">
+              Complete Quick Match or Detail Check in &ldquo;Claims&rdquo; first to issue a Pickup QR code. While
+              unclaimed, you can view the 14-day timer or test{" "}
+              <strong className="text-[var(--accent-gold)]">14-Day Auto-Refund</strong> above.
             </p>
           </div>
         )}
+
+        {/* Polygon Amoy Web3 Wallet & On-Chain Settlement Status */}
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Wallet className="h-4 w-4 text-[var(--accent-primary)]" />
+              <span className="font-semibold text-[var(--text-primary)]">
+                Polygon Amoy Web3 Escrow (Chain 80002)
+              </span>
+              <StatusPill
+                tone={walletState?.mode === "polygon_amoy" ? "emerald" : "neutral"}
+                size="xs"
+              >
+                {walletState?.mode === "polygon_amoy"
+                  ? "Polygon Amoy Connected"
+                  : hasBrowserWallet()
+                    ? "MetaMask Detected"
+                    : "Sandbox Fallback"}
+              </StatusPill>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleConnectPolygonWallet}
+              disabled={walletConnecting}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-primary)] transition hover:border-[var(--accent-primary)] disabled:opacity-50"
+            >
+              {walletConnecting
+                ? "Connecting..."
+                : walletState?.address
+                  ? `${walletState.address.slice(0, 6)}...${walletState.address.slice(-4)}`
+                  : "Connect MetaMask (Polygon Amoy)"}
+            </button>
+          </div>
+
+          {onChainResult && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-[11px]">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="font-semibold text-[var(--accent-mint)]">
+                  {onChainResult.mode === "polygon_amoy"
+                    ? "Polygon Amoy releaseBounty Confirmed"
+                    : "Sandbox Fallback Settlement Ready"}
+                </div>
+                <div className="truncate font-mono text-[var(--text-secondary)]">
+                  {onChainResult.txHash
+                    ? `tx: ${onChainResult.txHash}`
+                    : `handoverHash: ${onChainResult.handoverHash}`}
+                </div>
+              </div>
+              {onChainResult.explorerUrl && (
+                <a
+                  href={onChainResult.explorerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--accent-primary)] hover:underline"
+                >
+                  PolygonScan
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </ModalShell>
   );

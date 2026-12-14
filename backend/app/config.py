@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
+    GOOGLE_MAPS_API_KEY: str = ""
 
     CEIR_API_URL: str = ""
 
@@ -46,6 +47,13 @@ class Settings(BaseSettings):
     CACHE_MAX_ITEMS: int = 512
     UPLOADS_DIR: str = "uploads"
     SEED_ON_STARTUP: bool = True
+    ENABLE_DEMO_SEED: bool = True
+    APP_ENV: str = "development"
+    STORAGE_BACKEND: str = "local"
+    JWT_EXPIRE_MINUTES: int = 1440
+
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_SERVICE_ACCOUNT_JSON: str = ""
 
     @property
     def ai_mode(self) -> str:

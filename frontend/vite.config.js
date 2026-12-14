@@ -29,11 +29,22 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (
+            id.includes("node_modules/three") ||
+            id.includes("node_modules/@react-three") ||
+            id.includes("node_modules/three-stdlib") ||
+            id.includes("node_modules/three-mesh-bvh")
+          ) {
+            return "three-vendor";
+          }
           if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) {
             return "charts";
           }
           if (id.includes("node_modules/lucide-react")) {
             return "icons";
+          }
+          if (id.includes("node_modules/framer-motion")) {
+            return "motion-vendor";
           }
           if (id.includes("node_modules/react")) {
             return "react-vendor";

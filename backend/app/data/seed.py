@@ -16,11 +16,157 @@ from app.services.escrow_service import compute_85_15_split, compute_item_bytes3
 
 SEED_PATH = Path(__file__).resolve().parent / "items_seed.json"
 
+SAFE_DROP_VENUES: list[dict] = [
+    {
+        "id": "venue-cmrl-central",
+        "name": "Chennai Metro — Central Station",
+        "venue_type": "metro",
+        "city": "Chennai",
+        "address": "Puratchi Thalaivar Dr. M.G. Ramachandran Central Metro, Gate B, Park Town, Chennai 600003",
+        "lat": 13.0819,
+        "lng": 80.2755,
+        "operating_hours": "05:00 - 23:00 IST",
+        "is_safe_drop": True,
+        "api_quota_rpm": 120,
+        "monthly_recovered_count": 42,
+        "bounty_volume_inr": 68500.0,
+        "fraud_alerts_count": 2,
+    },
+    {
+        "id": "venue-mas-railway",
+        "name": "MGR Chennai Central Railway",
+        "venue_type": "railway",
+        "city": "Chennai",
+        "address": "Kannappar Thidal, Periyamet, Chennai 600003",
+        "lat": 13.0827,
+        "lng": 80.2707,
+        "operating_hours": "24x7 (RPF Lost & Found Counter)",
+        "is_safe_drop": True,
+        "api_quota_rpm": 100,
+        "monthly_recovered_count": 31,
+        "bounty_volume_inr": 44200.0,
+        "fraud_alerts_count": 3,
+    },
+    {
+        "id": "venue-egmore-station",
+        "name": "Chennai Egmore Railway Helpdesk",
+        "venue_type": "railway",
+        "city": "Chennai",
+        "address": "Gandhi Irwin Road, Egmore, Chennai 600008",
+        "lat": 13.0784,
+        "lng": 80.2610,
+        "operating_hours": "24x7 (Station Master Desk)",
+        "is_safe_drop": True,
+        "api_quota_rpm": 90,
+        "monthly_recovered_count": 18,
+        "bounty_volume_inr": 24000.0,
+        "fraud_alerts_count": 1,
+    },
+    {
+        "id": "venue-iitm-campus",
+        "name": "IIT Madras Campus Helpdesk",
+        "venue_type": "campus",
+        "city": "Chennai",
+        "address": "Gajendra Circle Security Office, IIT Madras, Adyar, Chennai 600036",
+        "lat": 12.9915,
+        "lng": 80.2337,
+        "operating_hours": "06:00 - 22:00 IST",
+        "is_safe_drop": True,
+        "api_quota_rpm": 80,
+        "monthly_recovered_count": 19,
+        "bounty_volume_inr": 21500.0,
+        "fraud_alerts_count": 0,
+    },
+    {
+        "id": "venue-express-ave",
+        "name": "Express Avenue Mall Concierge",
+        "venue_type": "mall",
+        "city": "Chennai",
+        "address": "2 Club House Road, Mount Road, Royapettah, Chennai 600002",
+        "lat": 13.0587,
+        "lng": 80.2641,
+        "operating_hours": "10:00 - 22:00 IST",
+        "is_safe_drop": True,
+        "api_quota_rpm": 80,
+        "monthly_recovered_count": 14,
+        "bounty_volume_inr": 17000.0,
+        "fraud_alerts_count": 1,
+    },
+    {
+        "id": "venue-blr-airport",
+        "name": "Kempegowda International Airport — Lost & Found",
+        "venue_type": "airport",
+        "city": "Bengaluru",
+        "address": "Terminal 1 & 2 Arrivals Curbside Desk, Devanahalli, Bengaluru 560300",
+        "lat": 13.1986,
+        "lng": 77.7066,
+        "operating_hours": "24x7",
+        "is_safe_drop": True,
+        "api_quota_rpm": 150,
+        "monthly_recovered_count": 56,
+        "bounty_volume_inr": 94500.0,
+        "fraud_alerts_count": 2,
+    },
+]
+
+
+def _ensure_safe_drop_venues(db: Session, now) -> None:
+    """Always ensures Safe-Drop partner venues exist and have v2.0 metadata."""
+    for v in SAFE_DROP_VENUES:
+        existing = db.get(Venue, v["id"])
+        if existing is None:
+            db.add(
+                Venue(
+                    id=v["id"],
+                    name=v["name"],
+                    venue_type=v["venue_type"],
+                    city=v["city"],
+                    address=v["address"],
+                    lat=v["lat"],
+                    lng=v["lng"],
+                    operating_hours=v["operating_hours"],
+                    is_safe_drop=bool(v.get("is_safe_drop", True)),
+                    api_quota_rpm=int(v.get("api_quota_rpm", 100)),
+                    monthly_recovered_count=int(v.get("monthly_recovered_count", 0)),
+                    bounty_volume_inr=float(v.get("bounty_volume_inr", 0.0)),
+                    fraud_alerts_count=int(v.get("fraud_alerts_count", 0)),
+                    created_at=now,
+                )
+            )
+        else:
+            if not existing.city:
+                existing.city = v["city"]
+            if not existing.address:
+                existing.address = v["address"]
+            if existing.lat is None:
+                existing.lat = v["lat"]
+            if existing.lng is None:
+                existing.lng = v["lng"]
+            if not existing.operating_hours:
+                existing.operating_hours = v["operating_hours"]
+            existing.is_safe_drop = bool(v.get("is_safe_drop", True))
+    db.flush()
+
 
 def seed_demo_data(db: Session, settings: Settings) -> bool:
-    """Idempotently seeds Chennai/India demo data when database is empty."""
+    """Idempotently seeds Safe-Drop venues and (when enabled) Chennai/India demo data."""
+    now = utcnow()
+    _ensure_safe_drop_venues(db, now)
+
+    if not settings.ENABLE_DEMO_SEED:
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return False
+        return False
+
     existing_users = int(db.execute(select(func.count()).select_from(User)).scalar_one())
     if existing_users > 0:
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
         # Ensure seed preview images still exist if running with a fresh uploads volume
         raw_seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
         generate_seed_image_pair(
@@ -35,7 +181,6 @@ def seed_demo_data(db: Session, settings: Settings) -> bool:
         return False
 
     raw_seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
-    now = utcnow()
 
     for u in raw_seed.get("users", []):
         db.add(
@@ -48,23 +193,27 @@ def seed_demo_data(db: Session, settings: Settings) -> bool:
                 digilocker_last4=u.get("digilocker_last4"),
                 wallet_address=u.get("wallet_address"),
                 venue_id=u.get("venue_id"),
+                is_verified=True,
                 created_at=now,
             )
         )
 
+    safe_drop_ids = {v["id"] for v in SAFE_DROP_VENUES}
     for v in raw_seed.get("venues", []):
-        db.add(
-            Venue(
-                id=v["id"],
-                name=v["name"],
-                venue_type=v["venue_type"],
-                api_quota_rpm=int(v.get("api_quota_rpm", 100)),
-                monthly_recovered_count=int(v.get("monthly_recovered_count", 0)),
-                bounty_volume_inr=float(v.get("bounty_volume_inr", 0.0)),
-                fraud_alerts_count=int(v.get("fraud_alerts_count", 0)),
-                created_at=now,
+        if v["id"] not in safe_drop_ids and db.get(Venue, v["id"]) is None:
+            db.add(
+                Venue(
+                    id=v["id"],
+                    name=v["name"],
+                    venue_type=v["venue_type"],
+                    api_quota_rpm=int(v.get("api_quota_rpm", 100)),
+                    monthly_recovered_count=int(v.get("monthly_recovered_count", 0)),
+                    bounty_volume_inr=float(v.get("bounty_volume_inr", 0.0)),
+                    fraud_alerts_count=int(v.get("fraud_alerts_count", 0)),
+                    is_safe_drop=True,
+                    created_at=now,
+                )
             )
-        )
 
     for t in raw_seed.get("smart_tags", []):
         owner_hash = hashlib.sha256(t["owner_id"].encode("utf-8")).hexdigest()[:16]

@@ -197,4 +197,171 @@ describe("FynderEscrow", function () {
       ethers.parseEther("1.0")
     );
   });
+
+  it("releases bounty via proxy with exact 85%/15% wei split and enforces auth", async function () {
+    const { escrow, owner: admin, finder, platform, stranger } = await deployFixture();
+    const [, , , , bountyOwner] = await ethers.getSigners();
+    const itemId = ethers.id("proxy-handover-item-001");
+    const handoverHash = ethers.id("proxy-handover-proof-001");
+    const proxyAuthHash = ethers.id("proxy-guardian-auth-001");
+    const bounty = 1234567890123456789n; // odd wei amount to verify exact rounding
+    const expectedFee = (bounty * 1500n) / 10000n;
+    const expectedPayout = bounty - expectedFee;
+    expect(expectedPayout + expectedFee).to.equal(bounty);
+
+    // Missing bounty rejected
+    await expect(
+      escrow
+        .connect(admin)
+        .releaseBountyViaProxy(itemId, finder.address, handoverHash, proxyAuthHash)
+    ).to.be.revertedWith("Bounty not found");
+
+    await escrow.connect(bountyOwner).lockBounty(itemId, { value: bounty });
+
+    // Stranger cannot release via proxy
+    await expect(
+      escrow
+        .connect(stranger)
+        .releaseBountyViaProxy(itemId, finder.address, handoverHash, proxyAuthHash)
+    ).to.be.revertedWith("Only owner or admin can confirm proxy handover");
+
+    // Zero proxyAuthHash rejected
+    await expect(
+      escrow
+        .connect(bountyOwner)
+        .releaseBountyViaProxy(itemId, finder.address, handoverHash, ethers.ZeroHash)
+    ).to.be.revertedWith("Invalid proxy auth hash");
+
+    const finderBefore = await ethers.provider.getBalance(finder.address);
+    const platformBefore = await ethers.provider.getBalance(platform.address);
+
+    // Admin/relayer executes proxy release
+    await expect(
+      escrow
+        .connect(admin)
+        .releaseBountyViaProxy(itemId, finder.address, handoverHash, proxyAuthHash)
+    )
+      .to.emit(escrow, "BountyReleased")
+      .withArgs(itemId, finder.address, expectedPayout, expectedFee, handoverHash)
+      .and.to.emit(escrow, "BountyReleasedViaProxy")
+      .withArgs(
+        itemId,
+        finder.address,
+        admin.address,
+        expectedPayout,
+        expectedFee,
+        handoverHash,
+        proxyAuthHash
+      );
+
+    expect(await escrow.proxyAuthHashes(itemId)).to.equal(proxyAuthHash);
+    expect((await ethers.provider.getBalance(finder.address)) - finderBefore).to.equal(
+      expectedPayout
+    );
+    expect((await ethers.provider.getBalance(platform.address)) - platformBefore).to.equal(
+      expectedFee
+    );
+
+    // Double release via proxy rejected
+    await expect(
+      escrow
+        .connect(bountyOwner)
+        .releaseBountyViaProxy(itemId, finder.address, handoverHash, proxyAuthHash)
+    ).to.be.revertedWith("Already settled");
+
+    // Owner can also call releaseBountyViaProxy directly
+    const itemId2 = ethers.id("proxy-handover-item-002");
+    const proxyAuthHash2 = ethers.id("proxy-guardian-auth-002");
+    const bounty2 = ethers.parseEther("1.0");
+    await escrow.connect(bountyOwner).lockBounty(itemId2, { value: bounty2 });
+
+    await expect(
+      escrow
+        .connect(bountyOwner)
+        .releaseBountyViaProxy(itemId2, finder.address, handoverHash, proxyAuthHash2)
+    )
+      .to.emit(escrow, "BountyReleasedViaProxy")
+      .withArgs(
+        itemId2,
+        finder.address,
+        bountyOwner.address,
+        ethers.parseEther("0.85"),
+        ethers.parseEther("0.15"),
+        handoverHash,
+        proxyAuthHash2
+      );
+  });
+
+  it("enforces admin-only pause/unpause while keeping refunds and expired claims unblocked", async function () {
+    const { escrow, owner: admin, stranger } = await deployFixture();
+    const [, , , , bountyOwner] = await ethers.getSigners();
+    const itemRefund = ethers.id("paused-manual-refund-001");
+    const itemExpired = ethers.id("paused-expired-refund-002");
+    const itemBlocked = ethers.id("paused-blocked-lock-003");
+    const bounty = ethers.parseEther("0.25");
+
+    expect(await escrow.admin()).to.equal(admin.address);
+    expect(await escrow.paused()).to.equal(false);
+
+    // Non-admin cannot pause or unpause
+    await expect(escrow.connect(stranger).pause()).to.be.revertedWith("Only admin");
+    await expect(escrow.connect(bountyOwner).unpause()).to.be.revertedWith("Only admin");
+
+    // Unpause when not paused rejected
+    await expect(escrow.connect(admin).unpause()).to.be.revertedWith("Not paused");
+
+    // Lock two bounties before pausing
+    await escrow.connect(bountyOwner).lockBounty(itemRefund, { value: bounty });
+    await escrow.connect(bountyOwner).lockBounty(itemExpired, { value: bounty });
+
+    // Admin pauses contract
+    await expect(escrow.connect(admin).pause())
+      .to.emit(escrow, "Paused")
+      .withArgs(admin.address);
+    expect(await escrow.paused()).to.equal(true);
+    await expect(escrow.connect(admin).pause()).to.be.revertedWith("Already paused");
+
+    // lockBounty is blocked while paused
+    await expect(
+      escrow.connect(bountyOwner).lockBounty(itemBlocked, { value: bounty })
+    ).to.be.revertedWith("Contract is paused");
+
+    // refundBounty remains UNBLOCKED while paused
+    await expect(escrow.connect(bountyOwner).refundBounty(itemRefund))
+      .to.emit(escrow, "BountyRefunded")
+      .withArgs(itemRefund, bountyOwner.address, bounty, false);
+
+    // claimExpiredRefund remains UNBLOCKED while paused
+    await time.increase(FOURTEEN_DAYS + 1);
+    await expect(escrow.connect(stranger).claimExpiredRefund(itemExpired))
+      .to.emit(escrow, "BountyRefunded")
+      .withArgs(itemExpired, bountyOwner.address, bounty, true);
+
+    // Admin unpauses; lockBounty resumes working
+    await expect(escrow.connect(admin).unpause())
+      .to.emit(escrow, "Unpaused")
+      .withArgs(admin.address);
+    expect(await escrow.paused()).to.equal(false);
+
+    await expect(
+      escrow.connect(bountyOwner).lockBounty(itemBlocked, { value: bounty })
+    ).to.emit(escrow, "BountyLocked");
+  });
+
+  it("rejects direct ETH transfers and unknown fallback calls", async function () {
+    const { escrow, stranger } = await deployFixture();
+    const addr = await escrow.getAddress();
+
+    await expect(
+      stranger.sendTransaction({ to: addr, value: ethers.parseEther("0.1") })
+    ).to.be.revertedWith("Direct ETH transfers not allowed");
+
+    await expect(
+      stranger.sendTransaction({
+        to: addr,
+        value: ethers.parseEther("0.1"),
+        data: "0xdeadbeef",
+      })
+    ).to.be.revertedWith("Function not found");
+  });
 });

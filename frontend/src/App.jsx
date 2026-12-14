@@ -1,16 +1,26 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import {
-  Activity,
   Building2,
+  Download,
+  MapPin,
+  Moon,
+  PlusCircle,
   QrCode,
   Radar,
   ShieldCheck,
-  UserCheck
+  Sparkles,
+  Sun,
+  User
 } from "lucide-react";
 import FeedAndRadar from "./components/FeedAndRadar";
 import ClaimEscrowFlow from "./components/ClaimEscrowFlow";
 import SmartTagStudio from "./components/SmartTagStudio";
 const VenueSaasDesk = lazy(() => import("./components/VenueSaasDesk"));
+const SafeDropMap = lazy(() => import("./components/SafeDropMap"));
+const AccountPortal = lazy(() => import("./components/AccountPortal"));
+const PricingAndOnboardingModal = lazy(() =>
+  import("./components/modals/PricingAndOnboardingModal")
+);
 import LostAlertModal from "./components/modals/LostAlertModal";
 import FoundUploadModal from "./components/modals/FoundUploadModal";
 import VerificationChatModal from "./components/modals/VerificationChatModal";
@@ -19,28 +29,49 @@ import SmartTagStudioModal from "./components/modals/SmartTagStudioModal";
 import VenueIntakeModal from "./components/modals/VenueIntakeModal";
 import SystemInspectorModal from "./components/modals/SystemInspectorModal";
 import {
-  PERSONA_PRESETS,
+  GoldButton,
+  SkeletonLoader,
+  useTheme
+} from "./components/ui/index.js";
+import {
   getAuthState,
   listClaims,
   listFoundPosts,
   listLostPosts,
   listSmartTags,
-  subscribeAuth,
-  subscribeTelemetry,
-  switchPersona
+  subscribeAuth
 } from "./services/api";
 
 const TABS = [
-  { id: "radar", label: "Lost & Found Radar", icon: Radar },
-  { id: "claims", label: "AI Verify & Escrow", icon: ShieldCheck },
-  { id: "tags", label: "Smart QR Tags", icon: QrCode },
-  { id: "venue", label: "Venue SaaS Desk", icon: Building2 }
+  { id: "radar", label: "Lost & Found", icon: Radar },
+  { id: "claims", label: "Claims", icon: ShieldCheck },
+  { id: "map", label: "Safe-Drop Map", icon: MapPin },
+  { id: "tags", label: "Smart QR", icon: QrCode },
+  { id: "venue", label: "Venue Desk", icon: Building2 },
+  { id: "account", label: "Account", icon: User }
 ];
 
+const MOBILE_TABS = [
+  { id: "radar", label: "Lost & Found", icon: Radar },
+  { id: "claims", label: "Claims", icon: ShieldCheck },
+  { id: "map", label: "Safe-Drop", icon: MapPin },
+  { id: "tags", label: "Smart QR", icon: QrCode },
+  { id: "account", label: "Account", icon: User }
+];
+
+function formatProfileName(auth) {
+  const raw =
+    auth?.displayName ||
+    auth?.user?.display_alias ||
+    auth?.user?.name ||
+    "Ananya R.";
+  return String(raw).replace(/^(Citizen|Finder|Venue Staff|Ops Admin)\s*[—-]\s*/i, "").trim() || "Account";
+}
+
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState("radar");
   const [auth, setAuth] = useState(() => getAuthState());
-  const [telemetry, setTelemetry] = useState({ summary: { hitRatePct: 0, totalRequests: 0 } });
 
   const [lostPosts, setLostPosts] = useState([]);
   const [foundPosts, setFoundPosts] = useState([]);
@@ -48,9 +79,13 @@ export default function App() {
   const [smartTags, setSmartTags] = useState([]);
   const [loadingFeed, setLoadingFeed] = useState(false);
 
-  // 7 Dedicated Modals State
+  // PWA Install Prompt
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+
+  // Modals State
   const [lostModalOpen, setLostModalOpen] = useState(false);
   const [foundModalOpen, setFoundModalOpen] = useState(false);
+  const [pricingOpen, setPricingOpen] = useState(false);
   const [verifyModalState, setVerifyModalState] = useState({
     open: false,
     claim: null,
@@ -75,12 +110,36 @@ export default function App() {
 
   useEffect(() => {
     const unsubAuth = subscribeAuth(setAuth);
-    const unsubTel = subscribeTelemetry(setTelemetry);
     return () => {
       unsubAuth();
-      unsubTel();
     };
   }, []);
+
+  useEffect(() => {
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const onInstalled = () => {
+      setInstallPromptEvent(null);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return;
+    try {
+      await installPromptEvent.prompt();
+      await installPromptEvent.userChoice;
+    } finally {
+      setInstallPromptEvent(null);
+    }
+  };
 
   const refreshCoreData = useCallback(async () => {
     setLoadingFeed(true);
@@ -96,7 +155,7 @@ export default function App() {
       setClaims(Array.isArray(clms) ? clms : []);
       setSmartTags(Array.isArray(tags) ? tags : []);
     } catch {
-      // Individual errors remain visible in SystemInspector telemetry
+      // Individual errors remain visible in SystemInspector diagnostics
     } finally {
       setLoadingFeed(false);
     }
@@ -123,63 +182,95 @@ export default function App() {
     });
   };
 
+  const profileName = formatProfileName(auth);
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <img src="/icon.svg" alt="FYNDER Logo" className="h-9 w-9 rounded-xl shadow-md shadow-cyan-500/15" />
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Clean Single-Row Civic Trust Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/icon.svg"
+              alt="FYNDER Logo"
+              className="h-9 w-9 rounded-2xl border border-[var(--border-subtle)] shadow-sm"
+            />
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-extrabold tracking-tight text-white sm:text-lg">FYNDER</h1>
-                <span className="rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
-                  ZERO-LEAKAGE PWA
-                </span>
-              </div>
-              <p className="hidden text-[11px] text-slate-400 sm:block">
-                2-Tier AI Forensics &bull; 14-Day Escrow &bull; 85/15 Dual-QR Handover
+              <h1 className="font-display text-base font-bold tracking-tight text-[var(--text-primary)] sm:text-lg">
+                FYNDER
+              </h1>
+              <p className="hidden text-[11px] text-[var(--text-muted)] sm:block">
+                Safe, private item recovery
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Persona / RBAC Switcher */}
-            <label className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs">
-              <UserCheck className="h-3.5 w-3.5 text-cyan-400" />
-              <select
-                value={auth?.presetKey || "citizen_ananya"}
-                onChange={(e) => switchPersona(e.target.value).catch(() => {})}
-                aria-label="Active User Persona"
-                className="bg-transparent text-xs font-medium text-slate-200 focus:outline-none"
-              >
-                {Object.values(PERSONA_PRESETS).map((p) => (
-                  <option key={p.key} value={p.key} className="bg-slate-900 text-slate-100">
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {/* Primary Actions + Plans + PWA Install + Theme + Profile */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <GoldButton
+              variant="primary"
+              size="sm"
+              onClick={() => setLostModalOpen(true)}
+              leftIcon={<PlusCircle className="h-3.5 w-3.5" />}
+            >
+              Report Lost
+            </GoldButton>
 
-            {/* System Health & Cache Inspector Trigger */}
+            <GoldButton
+              variant="emerald"
+              size="sm"
+              onClick={() => setFoundModalOpen(true)}
+              leftIcon={<ShieldCheck className="h-3.5 w-3.5" />}
+            >
+              I Found Item
+            </GoldButton>
+
             <button
               type="button"
-              onClick={() => setInspectorOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+              onClick={() => setPricingOpen(true)}
+              className="hidden h-8 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-300 hover:border-[var(--accent-gold)] hover:text-[var(--text-primary)] sm:inline-flex"
             >
-              <Activity className="h-3.5 w-3.5 text-emerald-400" />
-              <span>System &amp; Cache</span>
-              <span className="rounded bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300 tabular-nums">
-                {telemetry.summary?.hitRatePct ?? 0}% HIT
-              </span>
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+              <span>Plans</span>
+            </button>
+
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--accent-emerald)]/40 bg-[var(--accent-emerald)]/10 px-2.5 text-xs font-semibold text-[var(--accent-emerald)] transition-colors duration-300 hover:bg-[var(--accent-emerald)]/20"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">Install App</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] transition-colors duration-300 hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+            >
+              {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("account")}
+              className="hidden h-8 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-300 hover:border-[var(--accent-primary)] sm:flex"
+            >
+              <User className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+              <span className="max-w-[120px] truncate">{profileName}</span>
             </button>
           </div>
         </div>
 
-        {/* 4-Tab Navigation */}
+        {/* Clean Single-Row Navigation Tabs */}
         <nav
           aria-label="Primary sections"
-          className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2 sm:px-6"
+          className="mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto whitespace-nowrap border-t border-[var(--border-subtle)] px-4 py-2 sm:px-6"
         >
           {TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
@@ -188,13 +279,13 @@ export default function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors duration-300 ${
                   active
-                    ? "bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20"
-                    : "text-slate-400 hover:bg-slate-900 hover:text-slate-100"
+                    ? "bg-[var(--accent-primary)] text-[var(--text-inverse)] shadow-sm"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-3.5 w-3.5" />
                 <span>{label}</span>
               </button>
             );
@@ -203,7 +294,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 py-6 pb-20 sm:px-6 sm:pb-6">
         {activeTab === "radar" && (
           <FeedAndRadar
             lostPosts={lostPosts}
@@ -226,6 +317,12 @@ export default function App() {
           />
         )}
 
+        {activeTab === "map" && (
+          <Suspense fallback={<SkeletonLoader variant="card" count={2} />}>
+            <SafeDropMap />
+          </Suspense>
+        )}
+
         {activeTab === "tags" && (
           <SmartTagStudio
             tags={smartTags}
@@ -236,20 +333,60 @@ export default function App() {
         {activeTab === "venue" && (
           <Suspense
             fallback={
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center text-xs text-slate-400">
-                Loading Venue SaaS analytics &amp; charts...
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-8 text-center text-xs text-[var(--text-secondary)]">
+                Loading Venue Desk analytics &amp; charts...
               </div>
             }
           >
             <VenueSaasDesk
               auth={auth}
               onOpenIntakeModal={(venueId) => setVenueIntakeState({ open: true, venueId })}
+              onOpenPricing={() => setPricingOpen(true)}
+            />
+          </Suspense>
+        )}
+
+        {activeTab === "account" && (
+          <Suspense fallback={<SkeletonLoader variant="card" count={2} />}>
+            <AccountPortal
+              auth={auth}
+              lostPosts={lostPosts}
+              smartTags={smartTags}
+              onOpenLostModal={() => setLostModalOpen(true)}
+              onOpenTagModal={({ mode, tag }) => setTagModalState({ open: true, mode, tag })}
+              onOpenInspector={() => setInspectorOpen(true)}
+              onRefresh={refreshCoreData}
             />
           </Suspense>
         )}
       </main>
 
-      {/* All 7 Interactive Modals */}
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-glass-strong)] px-2 py-1.5 backdrop-blur-xl sm:hidden"
+      >
+        {MOBILE_TABS.map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`flex flex-1 flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-semibold transition-colors ${
+                active
+                  ? "text-[var(--accent-primary)]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Icon className={`h-4 w-4 ${active ? "text-[var(--accent-emerald)]" : ""}`} />
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* All Interactive Modals */}
       <LostAlertModal
         open={lostModalOpen}
         onClose={() => setLostModalOpen(false)}
@@ -263,6 +400,16 @@ export default function App() {
         onClose={() => setFoundModalOpen(false)}
         onCreated={() => refreshCoreData()}
       />
+
+      {pricingOpen && (
+        <Suspense fallback={null}>
+          <PricingAndOnboardingModal
+            open={pricingOpen}
+            onClose={() => setPricingOpen(false)}
+            onOnboarded={() => refreshCoreData()}
+          />
+        </Suspense>
+      )}
 
       <VerificationChatModal
         open={verifyModalState.open}

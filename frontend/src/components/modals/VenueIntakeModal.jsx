@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Building2, Camera, CheckCircle2, ShieldAlert, ShieldCheck } from "lucide-react";
 import ModalShell from "./ModalShell";
+import { StatusPill } from "../ui/index.js";
 import { CATEGORIES, VENUES, resolveMediaUrl, switchPersona, venueIntake } from "../../services/api";
 
 const STAFF_PRESET_FOR_VENUE = {
@@ -82,76 +83,78 @@ export default function VenueIntakeModal({
     <ModalShell
       open={open}
       onClose={onClose}
-      title="15-Second Transit / Campus Counter Intake"
-      subtitle="Rapid 1-photo staff intake: blurs PII in RAM, invalidates public & analytics caches, and queues anti-theft scan."
+      title="Quick Counter Intake (15s)"
+      subtitle="1-photo staff intake: automatically blurs faces and sensitive details before public listing."
       badge={
-        <span className="rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300">
-          Multi-Tenant RBAC
-        </span>
+        <StatusPill tone="info" size="xs">
+          Staff Desk
+        </StatusPill>
       }
       maxWidth="max-w-xl"
     >
       <div className="space-y-4">
         {(!roleAllowed || !tenantMatches) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] p-3 text-xs text-[var(--text-primary)]">
             <div className="flex items-start gap-2">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-gold)]" />
               <div>
-                <strong>RBAC / Tenant Guard:</strong> Active persona is{" "}
-                <code className="rounded bg-slate-900 px-1 text-amber-300">{auth?.user?.role}</code>
-                {auth?.user?.venue_id ? ` (${auth.user.venue_id})` : ""}. Submitting without matching{" "}
-                <code>venue_staff</code> or <code>admin</code> returns HTTP 403.
+                <strong>Staff Access Required:</strong> Active role is{" "}
+                <code className="rounded bg-[var(--bg-surface-1)] px-1 font-mono text-[var(--accent-gold)]">
+                  {auth?.user?.role}
+                </code>
+                {auth?.user?.venue_id ? ` (${auth.user.venue_id})` : ""}. Switch to Venue Staff for this hub to
+                log counter items.
               </div>
             </div>
             <button
               type="button"
               onClick={handleQuickStaffAuth}
               disabled={authBusy}
-              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              className="rounded-xl bg-[var(--accent-gold)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-gold-hover)] disabled:opacity-50"
             >
-              {authBusy ? "Authenticating..." : "Switch to Venue Staff JWT"}
+              {authBusy ? "Switching..." : "Switch to Venue Staff"}
             </button>
           </div>
         )}
 
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
             <span>{error}</span>
           </div>
         )}
 
         {result ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-100">
-              <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+            <div className="rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-3.5 text-xs text-[var(--text-primary)]">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--accent-mint)]">
                 <CheckCircle2 className="h-5 w-5" />
                 Counter Intake Logged ({result.intake_id})
               </div>
-              <p className="mt-1 text-slate-300">
-                Found item <span className="font-mono text-white">{result.found_post?.id}</span> queued for
-                anti-theft check ({result.found_post?.anti_theft_job_id}).
+              <p className="mt-1 text-[var(--text-secondary)]">
+                Found item <span className="font-mono font-semibold text-[var(--text-primary)]">{result.found_post?.id}</span>{" "}
+                queued for safety review ({result.found_post?.anti_theft_job_id}).
               </p>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+            <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]">
               <img
                 src={resolveMediaUrl(result.found_post?.blurred_exterior_url)}
                 alt="Blurred counter intake item"
                 className="h-44 w-full object-cover"
               />
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs">
-                <span>
-                  Bay: <strong className="text-white">{result.station_bay}</strong>
+                <span className="text-[var(--text-secondary)]">
+                  Bay: <strong className="text-[var(--text-primary)]">{result.station_bay}</strong>
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                     result.anti_theft_flagged
-                      ? "bg-rose-500/20 text-rose-300"
-                      : "bg-emerald-500/20 text-emerald-300"
+                      ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                      : "bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
                   }`}
                 >
-                  {result.anti_theft_flagged ? "Anti-Theft Flagged!" : "Anti-Theft Queued"}
+                  {result.anti_theft_flagged ? "Flagged for Review" : "Safety Check Queued"}
                 </span>
               </div>
             </div>
@@ -160,14 +163,14 @@ export default function VenueIntakeModal({
               <button
                 type="button"
                 onClick={() => setResult(null)}
-                className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-200 hover:bg-slate-800"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)]"
               >
                 Next Item
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-[var(--text-inverse)] hover:bg-[var(--accent-primary-hover)]"
               >
                 Done
               </button>
@@ -176,14 +179,14 @@ export default function VenueIntakeModal({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <label className="block space-y-1">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                <Building2 className="h-3.5 w-3.5 text-cyan-400" />
+              <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                <Building2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                 Transit / Campus Venue *
               </span>
               <select
                 value={venueId}
                 onChange={(e) => setVenueId(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
               >
                 {VENUES.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -195,23 +198,23 @@ export default function VenueIntakeModal({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-300">Station / Counter Bay *</span>
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Station / Counter Bay *</span>
                 <input
                   type="text"
                   required
                   value={stationBay}
                   onChange={(e) => setStationBay(e.target.value)}
                   placeholder="Gate B Lost & Found Counter"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-300">Category</span>
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Category</span>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -222,11 +225,11 @@ export default function VenueIntakeModal({
               </label>
             </div>
 
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-indigo-400/50 bg-slate-950/70 p-5 text-center transition hover:border-indigo-400 hover:bg-slate-900">
-              <Camera className="mb-1.5 h-7 w-7 text-indigo-400" />
-              <span className="text-xs font-semibold text-white">Capture / Select 1 Item Photo *</span>
-              <span className="mt-0.5 text-[11px] text-slate-400">
-                {photo ? photo.name : "RAM PII-blur & EXIF capture happen automatically"}
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--accent-primary)]/40 bg-[var(--bg-surface-2)]/70 p-5 text-center transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface-2)]">
+              <Camera className="mb-1.5 h-7 w-7 text-[var(--accent-primary)]" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Capture / Select 1 Item Photo *</span>
+              <span className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {photo ? photo.name : "Photo is automatically blurred before public listing"}
               </span>
               <input
                 type="file"
@@ -238,23 +241,23 @@ export default function VenueIntakeModal({
               />
             </label>
 
-            <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-3">
-              <span className="flex items-center gap-1 text-[11px] text-slate-400">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                Include &ldquo;tamper&rdquo; in bay name to test fraud alert
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+              <span className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+                Include &ldquo;tamper&rdquo; in bay name to test review flag
               </span>
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+                  className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-[var(--text-inverse)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
                 >
                   {submitting ? "Logging Intake..." : "Log 15s Intake"}
                 </button>

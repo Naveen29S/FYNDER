@@ -1,0 +1,790 @@
+rules_version = '2';
+
+// ============================================================================
+// FYNDER — Zero-Leakage Lost & Found + Escrow SaaS Platform
+// Cloud Firestore Security Rules (Prototype — Review & Test Before Production)
+// ============================================================================
+//
+// Assumed Data Model
+// ============================================================================
+//
+// Collection: lost_posts/{postId}
+//   Public lost-item alerts (PII and verification proofs live in private_proofs).
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - owner_id: string (required, immutable, == auth.uid, 1..128)
+//     - title: string (required, 2..200)
+//     - category: string (required, 1..64)
+//     - description: string (optional, 0..2000)
+//     - lost_location: string (required, 2..200)
+//     - city: string (optional, 1..80)
+//     - lost_at: timestamp (optional)
+//     - reward_inr: number (optional, 0..1000000)
+//     - escrow_mode: string (optional, in ['web3', 'upi_escrow', 'none'])
+//     - smart_tag_id: string|null (optional, 1..64)
+//     - status: string (required, in ['open', 'matched', 'recovered', 'expired', 'closed'])
+//     - escrow_status: string|null (optional, server-managed on update)
+//     - escrow_expires_at: timestamp|null (optional, server-managed on update)
+//     - created_at: timestamp (optional, immutable)
+//     - updated_at: timestamp (optional)
+//
+// Subcollection: lost_posts/{postId}/private_proofs/{proofId}
+//   Sensitive ownership proofs (serial/IMEI hash, OTP, ID hash, receipts).
+//   Locked strictly to the parent lost_posts/{postId} owner.
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - owner_id: string (optional, immutable, == auth.uid, 1..128)
+//     - serial_hash_sha256: string|null (optional, 1..128)
+//     - lockscreen_otp: string|null (optional, 1..32)
+//     - id_last4_hash: string|null (optional, 1..128)
+//     - id_holder_name: string|null (optional, 1..120)
+//     - declared_contents: string|null (optional, 0..2000)
+//     - travel_proof_path: string|null (optional, 1..300)
+//     - travel_proof_text: string|null (optional, 0..4000)
+//     - prior_photo_path: string|null (optional, 1..300)
+//     - prior_photo_phash: string|null (optional, 1..128)
+//     - receipt_path: string|null (optional, 1..300)
+//     - receipt_text: string|null (optional, 0..4000)
+//     - created_at: timestamp (optional, immutable)
+//     - updated_at: timestamp (optional)
+//
+// Collection: found_posts/{postId}
+//   Zero-Leakage public found-item radar. Raw URLs and timestamps are forbidden.
+//   Immutable once created; updates/deletes are server-only.
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - finder_id: string (required, == auth.uid, 1..128)
+//     - venue_id: string|null (optional, 1..64)
+//     - category: string (required, 1..64)
+//     - category_hint: string|null (optional, 1..64)
+//     - found_location: string (required, 2..200)
+//     - city: string|null (optional, 1..80)
+//     - blurred_exterior_url: string (required, valid public/https URL, 1..500)
+//     - status: string (required, in ['unclaimed', 'available'])
+//     - anti_theft_status: string (optional, in ['queued'])
+//     - custody_receipt_hash: string|null (optional, 1..128)
+//   Forbidden fields (Zero-Leakage): unblurred_url, exact_found_at, found_at,
+//     internal_found_at, internal_exif_at, exif_datetime_original, created_at,
+//     private_exterior_path, private_interior_path.
+//
+// Subcollection: found_posts/{postId}/private_data/{docId}
+//   Strictly server-only (Admin SDK). All client reads and writes denied.
+//
+// Collection: claims/{claimId}
+//   Ownership verification & escrow state for a matched lost/found pair.
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - lost_post_id: string (required, immutable, 1..64)
+//     - found_post_id: string (required, immutable, 1..64)
+//     - owner_id: string (required, immutable, 1..128)
+//     - finder_id: string (required, immutable, 1..128)
+//     - claimant_id: string (optional, immutable, 1..128)
+//     - venue_id: string|null (optional, immutable, 1..64)
+//     - verification_tier: string (optional, in ['tier_a', 'tier_b'])
+//     - tier_a_method: string|null (optional, 1..64)
+//     - tier_a_passed: bool (optional, server-managed)
+//     - temporal_gate_passed: bool (optional, server-managed)
+//     - total_score: number (optional, 0..100, server-managed)
+//     - status: string (required, in ['pending', 'verified', 'rejected', 'disputed', 'completed'])
+//     - escrow_status: string|null (optional, immutable to clients)
+//     - payout_split: map|null (optional, immutable to clients)
+//     - tx_hash: string|null (optional, immutable to clients)
+//     - handover_hash: string|null (optional, immutable to clients)
+//     - unlocked: bool (optional, immutable to clients, must be false on create)
+//     - chat_unlocked: bool (optional, immutable to clients, must be false on create)
+//     - dual_qr_owner_scanned: bool (optional, owner-only when unlocked == true)
+//     - dual_qr_finder_scanned: bool (optional, finder-only when unlocked == true)
+//     - proxy_delegate_name: string|null (optional, 1..120)
+//     - proxy_expires_at: timestamp|null (optional)
+//     - attempt_count: int (optional, 1..20)
+//     - created_at: timestamp (optional, immutable)
+//     - updated_at: timestamp (optional)
+//
+// Subcollection: claims/{claimId}/messages/{msgId}
+//   Masked/redacted handover chat. Readable & creatable by claim participants
+//   ONLY when parent claim has unlocked == true. Append-only (no update/delete).
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - claim_id: string (optional, == claimId)
+//     - sender_id: string (required, == auth.uid, 1..128)
+//     - sender_role: string (optional, in ['owner', 'finder', 'citizen', 'venue_staff'])
+//     - sender_alias: string (optional, 1..120)
+//     - body: string (required, 1..1000)
+//     - redacted_pii: bool (optional)
+//     - sent_at: timestamp (optional)
+//     - created_at: timestamp (optional)
+//
+// Collection: smart_tags/{tagId}
+//   Owner-managed Smart QR recovery tags.
+//   Fields:
+//     - tag_id: string (required, immutable, 1..64)
+//     - owner_id: string (required, immutable, == auth.uid, 1..128)
+//     - item_label: string (required, 2..160)
+//     - category: string (required, 1..64)
+//     - owner_hash: string (optional, immutable, 1..128)
+//     - masked_alert_channel: string (optional, immutable, 1..128)
+//     - scan_count: int (optional, immutable to clients, >= 0)
+//     - last_scan_location: string|null (optional, 0..200)
+//     - style_preset: string (optional, in ['keychain', 'luggage', 'sticker'])
+//     - is_active: bool (optional)
+//     - last_scanned_at: timestamp|null (optional, immutable to clients)
+//     - status: string (required, in ['active', 'paused'])
+//     - created_at: timestamp (optional, immutable)
+//     - updated_at: timestamp (optional)
+//
+// Collection: venues/{venueId}
+//   Verified Safe-Drop hubs & B2B tenant metadata.
+//   Fields:
+//     - id: string (required, immutable, 1..64)
+//     - name: string (required, 2..160)
+//     - venue_type: string (required, in ['metro', 'railway', 'airport', 'college', 'mall', 'police_desk'])
+//     - city: string|null (optional, 1..80)
+//     - address: string|null (optional, 1..255)
+//     - lat: number|null (optional, -90..90)
+//     - lng: number|null (optional, -180..180)
+//     - operating_hours: string|null (optional, 1..120)
+//     - is_safe_drop: bool (optional)
+//     - api_quota_rpm: int (optional, 1..100000, admin-only on update)
+//     - monthly_recovered_count: int (optional, >= 0, admin-only on update)
+//     - bounty_volume_inr: number (optional, >= 0, admin-only on update)
+//     - fraud_alerts_count: int (optional, >= 0, admin-only on update)
+//     - created_at: timestamp (optional, immutable)
+//     - updated_at: timestamp (optional)
+//
+// Collection: disputes/{disputeId}
+//   Escalated claim disputes. Created by claim participants; resolved only by
+//   venue_staff (matching venue_id) or admin. Immutable audit record.
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - claim_id: string (required, immutable, 1..64)
+//     - venue_id: string|null (optional, immutable, 1..64)
+//     - opened_by_id: string (required, immutable, == auth.uid, 1..128)
+//     - reason: string (required, immutable, 5..2000)
+//     - status: string (required, enum)
+//     - moderator_notes: string|null (optional, 0..2000)
+//     - resolved_by_id: string|null (optional, 1..128)
+//     - created_at: timestamp (optional, immutable)
+//     - resolved_at: timestamp|null (optional)
+//
+// Collection: subscriptions/{subId}
+//   B2B Venue SaaS billing/plan records. Readable by venue staff (matching
+//   venue_id) or admin; writable only by admin / server Admin SDK.
+//   Fields:
+//     - id: string (optional, 1..64)
+//     - venue_id: string (required, immutable, 1..64)
+//     - plan: string (required, in ['free', 'starter', 'pro', 'enterprise', 'metro'])
+//     - status: string (required, in ['active', 'trialing', 'past_due', 'canceled'])
+//     - api_quota_rpm: int (optional, 1..100000)
+//     - current_period_end: timestamp|null (optional)
+//     - created_at: timestamp (optional, immutable)
+//     - updated_at: timestamp (optional)
+//
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // Global Helper Functions
+    // ========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        'role' in request.auth.token &&
+        request.auth.token.role == 'admin';
+    }
+
+    function isVenueStaff(venueId) {
+      return isAdmin() || (
+        isSignedIn() &&
+        venueId is string &&
+        venueId.size() > 0 &&
+        'role' in request.auth.token &&
+        request.auth.token.role == 'venue_staff' &&
+        'venue_id' in request.auth.token &&
+        request.auth.token.venue_id == venueId
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function uidUnchanged(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == request.auth.uid;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        isValidString(request.resource.data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalTimestamp(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        request.resource.data[field] is timestamp;
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        request.resource.data[field] is bool;
+    }
+
+    function isValidMediaUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 500 &&
+        !url.matches(".*\\.\\..*") &&
+        (url.matches("^https://.*") || url.matches("^http://.*") || url.matches("^/uploads/public/.*"));
+    }
+
+    // ========================================================================
+    // Domain Validators
+    // ========================================================================
+
+    function isValidLostPost(data) {
+      return hasOnlyAllowedFields([
+          'id', 'owner_id', 'title', 'category', 'description',
+          'lost_location', 'city', 'lost_at', 'reward_inr', 'escrow_mode',
+          'smart_tag_id', 'status', 'escrow_status', 'escrow_expires_at',
+          'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['owner_id', 'title', 'category', 'lost_location', 'status']) &&
+        isValidOptionalString('id', 1, 64) &&
+        isValidString(data.owner_id, 1, 128) &&
+        isValidString(data.title, 2, 200) &&
+        isValidString(data.category, 1, 64) &&
+        isValidOptionalString('description', 0, 2000) &&
+        isValidString(data.lost_location, 2, 200) &&
+        isValidOptionalString('city', 1, 80) &&
+        isValidOptionalTimestamp('lost_at') &&
+        (!('reward_inr' in data) || (data.reward_inr is number && data.reward_inr >= 0 && data.reward_inr <= 1000000)) &&
+        (!('escrow_mode' in data) || data.escrow_mode in ['web3', 'upi_escrow', 'none']) &&
+        isValidOptionalString('smart_tag_id', 1, 64) &&
+        data.status in ['open', 'matched', 'recovered', 'expired', 'closed'] &&
+        (!('escrow_status' in data) || data.escrow_status == null || data.escrow_status in ['none', 'locked', 'released', 'refunded', 'refunded_manual', 'refunded_auto_14d']) &&
+        isValidOptionalTimestamp('escrow_expires_at') &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('updated_at');
+    }
+
+    function isValidPrivateProof(data) {
+      return hasOnlyAllowedFields([
+          'id', 'owner_id', 'serial_hash_sha256', 'lockscreen_otp',
+          'id_last4_hash', 'id_holder_name', 'declared_contents',
+          'travel_proof_path', 'travel_proof_text', 'prior_photo_path',
+          'prior_photo_phash', 'receipt_path', 'receipt_text',
+          'created_at', 'updated_at'
+        ]) &&
+        isValidOptionalString('id', 1, 64) &&
+        isValidOptionalString('owner_id', 1, 128) &&
+        isValidOptionalString('serial_hash_sha256', 1, 128) &&
+        isValidOptionalString('lockscreen_otp', 1, 32) &&
+        isValidOptionalString('id_last4_hash', 1, 128) &&
+        isValidOptionalString('id_holder_name', 1, 120) &&
+        isValidOptionalString('declared_contents', 0, 2000) &&
+        isValidOptionalString('travel_proof_path', 1, 300) &&
+        isValidOptionalString('travel_proof_text', 0, 4000) &&
+        isValidOptionalString('prior_photo_path', 1, 300) &&
+        isValidOptionalString('prior_photo_phash', 1, 128) &&
+        isValidOptionalString('receipt_path', 1, 300) &&
+        isValidOptionalString('receipt_text', 0, 4000) &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('updated_at');
+    }
+
+    function isValidFoundPostCreate(data) {
+      return !('unblurred_url' in data) &&
+        !('exact_found_at' in data) &&
+        !('found_at' in data) &&
+        !('internal_found_at' in data) &&
+        !('internal_exif_at' in data) &&
+        !('exif_datetime_original' in data) &&
+        !('created_at' in data) &&
+        !('private_exterior_path' in data) &&
+        !('private_interior_path' in data) &&
+        hasOnlyAllowedFields([
+          'id', 'finder_id', 'venue_id', 'category', 'category_hint',
+          'found_location', 'city', 'blurred_exterior_url', 'status',
+          'anti_theft_status', 'custody_receipt_hash'
+        ]) &&
+        hasRequiredFields(['finder_id', 'category', 'found_location', 'blurred_exterior_url', 'status']) &&
+        isValidOptionalString('id', 1, 64) &&
+        isValidString(data.finder_id, 1, 128) &&
+        isValidOptionalString('venue_id', 1, 64) &&
+        isValidString(data.category, 1, 64) &&
+        isValidOptionalString('category_hint', 1, 64) &&
+        isValidString(data.found_location, 2, 200) &&
+        isValidOptionalString('city', 1, 80) &&
+        isValidMediaUrl(data.blurred_exterior_url) &&
+        data.status in ['unclaimed', 'available'] &&
+        (!('anti_theft_status' in data) || data.anti_theft_status == 'queued') &&
+        isValidOptionalString('custody_receipt_hash', 1, 128);
+    }
+
+    function isValidPayoutSplit(split) {
+      return split == null || (
+        split is map &&
+        split.keys().hasOnly(['finder', 'platform']) &&
+        split.keys().hasAll(['finder', 'platform']) &&
+        split.finder is number && split.finder >= 0 && split.finder <= 100 &&
+        split.platform is number && split.platform >= 0 && split.platform <= 100 &&
+        (split.finder + split.platform) == 100
+      );
+    }
+
+    function isValidClaimBase(data) {
+      return hasOnlyAllowedFields([
+          'id', 'lost_post_id', 'found_post_id', 'owner_id', 'finder_id',
+          'claimant_id', 'venue_id', 'verification_tier', 'tier_a_method',
+          'tier_a_passed', 'temporal_gate_passed', 'total_score', 'status',
+          'escrow_status', 'payout_split', 'tx_hash', 'handover_hash',
+          'unlocked', 'chat_unlocked', 'dual_qr_owner_scanned',
+          'dual_qr_finder_scanned', 'proxy_delegate_name', 'proxy_expires_at',
+          'attempt_count', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['lost_post_id', 'found_post_id', 'owner_id', 'finder_id', 'status']) &&
+        isValidOptionalString('id', 1, 64) &&
+        isValidString(data.lost_post_id, 1, 64) &&
+        isValidString(data.found_post_id, 1, 64) &&
+        isValidString(data.owner_id, 1, 128) &&
+        isValidString(data.finder_id, 1, 128) &&
+        isValidOptionalString('claimant_id', 1, 128) &&
+        isValidOptionalString('venue_id', 1, 64) &&
+        (!('verification_tier' in data) || data.verification_tier == null || data.verification_tier in ['tier_a', 'tier_b']) &&
+        isValidOptionalString('tier_a_method', 1, 64) &&
+        isValidOptionalBool('tier_a_passed') &&
+        isValidOptionalBool('temporal_gate_passed') &&
+        (!('total_score' in data) || (data.total_score is number && data.total_score >= 0 && data.total_score <= 100)) &&
+        data.status in ['pending', 'verified', 'rejected', 'disputed', 'completed'] &&
+        (!('escrow_status' in data) || data.escrow_status == null || data.escrow_status in ['none', 'locked', 'released', 'refunded', 'refunded_manual', 'refunded_auto_14d']) &&
+        (!('payout_split' in data) || isValidPayoutSplit(data.payout_split)) &&
+        isValidOptionalString('tx_hash', 1, 128) &&
+        isValidOptionalString('handover_hash', 1, 128) &&
+        isValidOptionalBool('unlocked') &&
+        isValidOptionalBool('chat_unlocked') &&
+        isValidOptionalBool('dual_qr_owner_scanned') &&
+        isValidOptionalBool('dual_qr_finder_scanned') &&
+        isValidOptionalString('proxy_delegate_name', 1, 120) &&
+        isValidOptionalTimestamp('proxy_expires_at') &&
+        (!('attempt_count' in data) || (data.attempt_count is int && data.attempt_count >= 1 && data.attempt_count <= 20)) &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('updated_at');
+    }
+
+    function isValidClaimCreate(data) {
+      return isValidClaimBase(data) &&
+        data.status == 'pending' &&
+        (!('unlocked' in data) || data.unlocked == false) &&
+        (!('chat_unlocked' in data) || data.chat_unlocked == false) &&
+        (!('tier_a_passed' in data) || data.tier_a_passed == false) &&
+        (!('temporal_gate_passed' in data) || data.temporal_gate_passed == false) &&
+        (!('total_score' in data) || data.total_score == 0) &&
+        (!('escrow_status' in data) || data.escrow_status == null || data.escrow_status == 'none') &&
+        (!('tx_hash' in data) || data.tx_hash == null) &&
+        (!('handover_hash' in data) || data.handover_hash == null) &&
+        (!('payout_split' in data) || data.payout_split == null) &&
+        (!('dual_qr_owner_scanned' in data) || data.dual_qr_owner_scanned == false) &&
+        (!('dual_qr_finder_scanned' in data) || data.dual_qr_finder_scanned == false);
+    }
+
+    function isValidClaimUpdate(data) {
+      return isValidClaimBase(data) &&
+        areImmutableFieldsUnchanged([
+          'id', 'owner_id', 'finder_id', 'claimant_id',
+          'lost_post_id', 'found_post_id', 'venue_id', 'created_at',
+          'escrow_status', 'payout_split', 'tx_hash', 'handover_hash',
+          'unlocked', 'chat_unlocked', 'tier_a_passed',
+          'temporal_gate_passed', 'total_score'
+        ]) &&
+        (data.status == resource.data.status || data.status == 'disputed') &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dual_qr_owner_scanned']) ||
+          (request.auth.uid == resource.data.owner_id && 'unlocked' in resource.data && resource.data.unlocked == true)) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['dual_qr_finder_scanned']) ||
+          (request.auth.uid == resource.data.finder_id && 'unlocked' in resource.data && resource.data.unlocked == true));
+    }
+
+    function isValidClaimMessage(data, claimId) {
+      return hasOnlyAllowedFields([
+          'id', 'claim_id', 'sender_id', 'sender_role', 'sender_alias',
+          'body', 'redacted_pii', 'sent_at', 'created_at'
+        ]) &&
+        hasRequiredFields(['sender_id', 'body']) &&
+        isValidOptionalString('id', 1, 64) &&
+        (!('claim_id' in data) || data.claim_id == claimId) &&
+        data.sender_id == request.auth.uid &&
+        isValidString(data.sender_id, 1, 128) &&
+        (!('sender_role' in data) || data.sender_role in ['owner', 'finder', 'citizen', 'venue_staff']) &&
+        isValidOptionalString('sender_alias', 1, 120) &&
+        isValidString(data.body, 1, 1000) &&
+        isValidOptionalBool('redacted_pii') &&
+        isValidOptionalTimestamp('sent_at') &&
+        isValidOptionalTimestamp('created_at');
+    }
+
+    function isValidSmartTag(data) {
+      return hasOnlyAllowedFields([
+          'tag_id', 'owner_id', 'item_label', 'category', 'owner_hash',
+          'masked_alert_channel', 'scan_count', 'last_scan_location',
+          'style_preset', 'is_active', 'last_scanned_at', 'status',
+          'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['tag_id', 'owner_id', 'item_label', 'category', 'status']) &&
+        isValidString(data.tag_id, 1, 64) &&
+        isValidString(data.owner_id, 1, 128) &&
+        isValidString(data.item_label, 2, 160) &&
+        isValidString(data.category, 1, 64) &&
+        isValidOptionalString('owner_hash', 1, 128) &&
+        isValidOptionalString('masked_alert_channel', 1, 128) &&
+        (!('scan_count' in data) || (data.scan_count is int && data.scan_count >= 0)) &&
+        isValidOptionalString('last_scan_location', 0, 200) &&
+        (!('style_preset' in data) || data.style_preset in ['keychain', 'luggage', 'sticker']) &&
+        isValidOptionalBool('is_active') &&
+        isValidOptionalTimestamp('last_scanned_at') &&
+        data.status in ['active', 'paused'] &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('updated_at');
+    }
+
+    function isValidVenue(data) {
+      return hasOnlyAllowedFields([
+          'id', 'name', 'venue_type', 'city', 'address', 'lat', 'lng',
+          'operating_hours', 'is_safe_drop', 'api_quota_rpm',
+          'monthly_recovered_count', 'bounty_volume_inr', 'fraud_alerts_count',
+          'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['id', 'name', 'venue_type']) &&
+        isValidString(data.id, 1, 64) &&
+        isValidString(data.name, 2, 160) &&
+        data.venue_type in ['metro', 'railway', 'airport', 'college', 'mall', 'police_desk'] &&
+        isValidOptionalString('city', 1, 80) &&
+        isValidOptionalString('address', 1, 255) &&
+        (!('lat' in data) || data.lat == null || (data.lat is number && data.lat >= -90 && data.lat <= 90)) &&
+        (!('lng' in data) || data.lng == null || (data.lng is number && data.lng >= -180 && data.lng <= 180)) &&
+        isValidOptionalString('operating_hours', 1, 120) &&
+        isValidOptionalBool('is_safe_drop') &&
+        (!('api_quota_rpm' in data) || (data.api_quota_rpm is int && data.api_quota_rpm >= 1 && data.api_quota_rpm <= 100000)) &&
+        (!('monthly_recovered_count' in data) || (data.monthly_recovered_count is int && data.monthly_recovered_count >= 0)) &&
+        (!('bounty_volume_inr' in data) || (data.bounty_volume_inr is number && data.bounty_volume_inr >= 0)) &&
+        (!('fraud_alerts_count' in data) || (data.fraud_alerts_count is int && data.fraud_alerts_count >= 0)) &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('updated_at');
+    }
+
+    function isValidDisputeBase(data) {
+      return hasOnlyAllowedFields([
+          'id', 'claim_id', 'venue_id', 'opened_by_id', 'reason',
+          'status', 'moderator_notes', 'resolved_by_id', 'created_at', 'resolved_at'
+        ]) &&
+        hasRequiredFields(['claim_id', 'opened_by_id', 'reason', 'status']) &&
+        isValidOptionalString('id', 1, 64) &&
+        isValidString(data.claim_id, 1, 64) &&
+        isValidOptionalString('venue_id', 1, 64) &&
+        isValidString(data.opened_by_id, 1, 128) &&
+        isValidString(data.reason, 5, 2000) &&
+        data.status in [
+          'open', 'under_review', 'resolved_release', 'resolved_refund',
+          'resolved_owner', 'resolved_finder', 'dismissed'
+        ] &&
+        isValidOptionalString('moderator_notes', 0, 2000) &&
+        isValidOptionalString('resolved_by_id', 1, 128) &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('resolved_at');
+    }
+
+    function isValidSubscription(data) {
+      return hasOnlyAllowedFields([
+          'id', 'venue_id', 'plan', 'status', 'api_quota_rpm',
+          'current_period_end', 'created_at', 'updated_at'
+        ]) &&
+        hasRequiredFields(['venue_id', 'plan', 'status']) &&
+        isValidOptionalString('id', 1, 64) &&
+        isValidString(data.venue_id, 1, 64) &&
+        data.plan in ['free', 'starter', 'pro', 'enterprise', 'metro'] &&
+        data.status in ['active', 'trialing', 'past_due', 'canceled'] &&
+        (!('api_quota_rpm' in data) || (data.api_quota_rpm is int && data.api_quota_rpm >= 1 && data.api_quota_rpm <= 100000)) &&
+        isValidOptionalTimestamp('current_period_end') &&
+        isValidOptionalTimestamp('created_at') &&
+        isValidOptionalTimestamp('updated_at');
+    }
+
+    // ========================================================================
+    // 1. Lost Posts & Nested Private Proofs
+    // ========================================================================
+
+    match /lost_posts/{postId} {
+      function isLostPostOwner() {
+        return isSignedIn() &&
+          exists(/databases/$(database)/documents/lost_posts/$(postId)) &&
+          get(/databases/$(database)/documents/lost_posts/$(postId)).data.owner_id == request.auth.uid;
+      }
+
+      allow read: if true;
+
+      allow create: if isSignedIn() &&
+        request.resource.data.owner_id == request.auth.uid &&
+        isValidLostPost(request.resource.data) &&
+        (!('escrow_status' in request.resource.data) ||
+          request.resource.data.escrow_status == null ||
+          request.resource.data.escrow_status == 'none') &&
+        !('escrow_expires_at' in request.resource.data);
+
+      allow update: if isSignedIn() &&
+        resource.data.owner_id == request.auth.uid &&
+        isValidLostPost(request.resource.data) &&
+        areImmutableFieldsUnchanged(['id', 'owner_id', 'created_at', 'escrow_status', 'escrow_expires_at']);
+
+      allow delete: if isSignedIn() &&
+        resource.data.owner_id == request.auth.uid;
+
+      // Sensitive verification proofs strictly isolated to the post owner
+      match /private_proofs/{proofId} {
+        allow read: if isLostPostOwner();
+
+        allow create: if isLostPostOwner() &&
+          uidUnchanged('owner_id') &&
+          isValidPrivateProof(request.resource.data);
+
+        allow update: if isLostPostOwner() &&
+          isValidPrivateProof(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'owner_id', 'created_at']);
+
+        allow delete: if isLostPostOwner();
+      }
+    }
+
+    // ========================================================================
+    // 2. Found Posts & Zero-Leakage Private Data
+    // ========================================================================
+
+    match /found_posts/{postId} {
+      allow read: if true;
+
+      allow create: if isSignedIn() &&
+        request.resource.data.finder_id == request.auth.uid &&
+        isValidFoundPostCreate(request.resource.data);
+
+      allow update, delete: if false;
+
+      // Raw unblurred media, EXIF timestamps, and private hashes are server-only
+      match /private_data/{docId} {
+        allow read, write: if false;
+      }
+    }
+
+    // ========================================================================
+    // 3. Claims, Escrow Protection & Conditional Handover Chat
+    // ========================================================================
+
+    match /claims/{claimId} {
+      function isClaimParticipant() {
+        return isSignedIn() && (
+          resource.data.owner_id == request.auth.uid ||
+          resource.data.finder_id == request.auth.uid
+        );
+      }
+
+      allow read: if isSignedIn() && (
+        resource.data.owner_id == request.auth.uid ||
+        resource.data.finder_id == request.auth.uid ||
+        ('venue_id' in resource.data &&
+          resource.data.venue_id is string &&
+          isVenueStaff(resource.data.venue_id)) ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        (request.resource.data.owner_id == request.auth.uid ||
+          request.resource.data.finder_id == request.auth.uid) &&
+        isValidClaimCreate(request.resource.data);
+
+      allow update: if isClaimParticipant() &&
+        isValidClaimUpdate(request.resource.data);
+
+      allow delete: if false;
+
+      // Chat messages unlocked ONLY after claim verification (unlocked == true)
+      match /messages/{msgId} {
+        function isUnlockedClaimParticipant() {
+          return isSignedIn() &&
+            exists(/databases/$(database)/documents/claims/$(claimId)) &&
+            'unlocked' in get(/databases/$(database)/documents/claims/$(claimId)).data &&
+            get(/databases/$(database)/documents/claims/$(claimId)).data.unlocked == true &&
+            (
+              get(/databases/$(database)/documents/claims/$(claimId)).data.owner_id == request.auth.uid ||
+              get(/databases/$(database)/documents/claims/$(claimId)).data.finder_id == request.auth.uid
+            );
+        }
+
+        allow read: if isUnlockedClaimParticipant();
+
+        allow create: if isUnlockedClaimParticipant() &&
+          isValidClaimMessage(request.resource.data, claimId);
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ========================================================================
+    // 4. Smart Tags
+    // ========================================================================
+
+    match /smart_tags/{tagId} {
+      allow read: if isSignedIn() && (
+        resource.data.owner_id == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        request.resource.data.owner_id == request.auth.uid &&
+        request.resource.data.tag_id == tagId &&
+        (!('scan_count' in request.resource.data) || request.resource.data.scan_count == 0) &&
+        !('last_scanned_at' in request.resource.data) &&
+        isValidSmartTag(request.resource.data);
+
+      allow update: if isSignedIn() &&
+        resource.data.owner_id == request.auth.uid &&
+        isValidSmartTag(request.resource.data) &&
+        areImmutableFieldsUnchanged([
+          'tag_id', 'owner_id', 'owner_hash', 'masked_alert_channel',
+          'scan_count', 'last_scanned_at', 'created_at'
+        ]);
+
+      allow delete: if isSignedIn() && (
+        resource.data.owner_id == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    // ========================================================================
+    // 5. Venues (Safe-Drop Hubs & Tenant Desks)
+    // ========================================================================
+
+    match /venues/{venueId} {
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() &&
+        request.resource.data.id == venueId &&
+        isValidVenue(request.resource.data);
+
+      allow update: if isValidVenue(request.resource.data) && (
+        (isAdmin() && areImmutableFieldsUnchanged(['id', 'created_at'])) ||
+        (isVenueStaff(venueId) && areImmutableFieldsUnchanged([
+          'id', 'api_quota_rpm', 'monthly_recovered_count',
+          'bounty_volume_inr', 'fraud_alerts_count', 'created_at'
+        ]))
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // 6. Disputes
+    // ========================================================================
+
+    match /disputes/{disputeId} {
+      function canReadClaimForDispute() {
+        return exists(/databases/$(database)/documents/claims/$(resource.data.claim_id)) && (
+          get(/databases/$(database)/documents/claims/$(resource.data.claim_id)).data.owner_id == request.auth.uid ||
+          get(/databases/$(database)/documents/claims/$(resource.data.claim_id)).data.finder_id == request.auth.uid
+        );
+      }
+
+      function canOpenDisputeOnClaim() {
+        return exists(/databases/$(database)/documents/claims/$(request.resource.data.claim_id)) && (
+          get(/databases/$(database)/documents/claims/$(request.resource.data.claim_id)).data.owner_id == request.auth.uid ||
+          get(/databases/$(database)/documents/claims/$(request.resource.data.claim_id)).data.finder_id == request.auth.uid ||
+          isAdmin()
+        );
+      }
+
+      allow read: if isSignedIn() && (
+        resource.data.opened_by_id == request.auth.uid ||
+        ('venue_id' in resource.data &&
+          resource.data.venue_id is string &&
+          isVenueStaff(resource.data.venue_id)) ||
+        isAdmin() ||
+        canReadClaimForDispute()
+      );
+
+      allow create: if isSignedIn() &&
+        request.resource.data.opened_by_id == request.auth.uid &&
+        request.resource.data.status == 'open' &&
+        (!('resolved_by_id' in request.resource.data) || request.resource.data.resolved_by_id == null) &&
+        (!('resolved_at' in request.resource.data) || request.resource.data.resolved_at == null) &&
+        (!('moderator_notes' in request.resource.data) || request.resource.data.moderator_notes == null) &&
+        canOpenDisputeOnClaim() &&
+        isValidDisputeBase(request.resource.data);
+
+      allow update: if isSignedIn() &&
+        (
+          isAdmin() ||
+          ('venue_id' in resource.data &&
+            resource.data.venue_id is string &&
+            isVenueStaff(resource.data.venue_id))
+        ) &&
+        resource.data.status in ['open', 'under_review'] &&
+        request.resource.data.status in [
+          'under_review', 'resolved_release', 'resolved_refund',
+          'resolved_owner', 'resolved_finder', 'dismissed'
+        ] &&
+        (request.resource.data.status == 'under_review' ||
+          request.resource.data.resolved_by_id == request.auth.uid) &&
+        areImmutableFieldsUnchanged([
+          'id', 'claim_id', 'venue_id', 'opened_by_id', 'reason', 'created_at'
+        ]) &&
+        isValidDisputeBase(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // 7. Venue SaaS Subscriptions
+    // ========================================================================
+
+    match /subscriptions/{subId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        ('venue_id' in resource.data &&
+          resource.data.venue_id is string &&
+          isVenueStaff(resource.data.venue_id))
+      );
+
+      allow create: if isAdmin() &&
+        isValidSubscription(request.resource.data);
+
+      allow update: if isAdmin() &&
+        areImmutableFieldsUnchanged(['id', 'venue_id', 'created_at']) &&
+        isValidSubscription(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // 8. Default Deny-All Fallback
+    // ========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

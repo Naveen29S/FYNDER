@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: fynder-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ENVIRONMENT
+        value: live
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ENABLE_DEMO_SEED
+        value: "false"
+      - key: STORAGE_BACKEND
+        value: local
+      - key: JWT_EXPIRE_MINUTES
+        value: "1440"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fynder-postgres
+          property: connectionString
+      - key: JWT_SIGNING_KEY
+        sync: false
+      - key: GATEWAY_API_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.0-flash
+      - key: POLYGON_AMOY_RPC_URL
+        sync: false
+      - key: FYNDER_ESCROW_CONTRACT_ADDRESS
+        sync: false
+      - key: DEPLOYER_PRIVATE_KEY
+        sync: false
+      - key: PLATFORM_WALLET_ADDRESS
+        sync: false
+      - key: INR_PER_MATIC
+        value: "65.0"
+      - key: AUTO_REFUND_WINDOW_DAYS
+        value: "14"
+
+databases:
+  - name: fynder-postgres
+    databaseName: fynder
+    user: fynder
+    postgresMajorVersion: "16"

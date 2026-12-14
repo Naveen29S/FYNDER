@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import secrets
 import uuid
 from datetime import timedelta
 
+import jwt
+import qrcode
+import qrcode.image.svg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -34,6 +39,8 @@ from app.schemas import (
     HandoverOut,
     LockscreenChallengeOut,
     LockscreenChallengeRequest,
+    ProxyQrRequest,
+    ProxyQrResponse,
     TierAResultOut,
     TierBBreakdownOut,
     VerifyLockscreenRequest,
@@ -46,6 +53,9 @@ from app.services.message_queue import MessageQueue
 from app.services.ws_hub import WebSocketHub
 
 router = APIRouter(prefix="/api/v1/claims", tags=["claims"])
+
+MAX_FAILED_CLAIM_ATTEMPTS = 3
+CLAIM_COOLDOWN_SECONDS = 900
 
 
 def _claim_to_scorecard(claim: ClaimVerification, resilience_meta: dict | None = None) -> ClaimScorecardOut:
@@ -284,6 +294,45 @@ async def verify_match(
     queue: MessageQueue = request.app.state.queue
     now = utcnow()
 
+    existing_claims = (
+        db.execute(
+            select(ClaimVerification)
+            .where(
+                ClaimVerification.lost_post_id == lost_post.id,
+                ClaimVerification.found_post_id == found_post.id,
+                ClaimVerification.claimant_id == body.claimant_id,
+            )
+            .order_by(ClaimVerification.created_at.desc(), ClaimVerification.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    cutoff = now - timedelta(seconds=CLAIM_COOLDOWN_SECONDS)
+    recent_failed: list[ClaimVerification] = []
+    for existing in existing_claims:
+        if existing.chat_unlocked or existing.status in {"verified", "handed_over"}:
+            break
+        created = ensure_utc(existing.created_at)
+        if existing.status == "rejected" and (created is None or created >= cutoff):
+            recent_failed.append(existing)
+
+    prior_failed_attempts = max(
+        len(recent_failed),
+        max((int(c.attempt_count or 1) for c in recent_failed), default=0),
+    )
+    if prior_failed_attempts >= MAX_FAILED_CLAIM_ATTEMPTS:
+        latest_ts = ensure_utc(recent_failed[0].created_at) or now
+        elapsed = max(0, int((now - latest_ts).total_seconds()))
+        retry_after = max(1, CLAIM_COOLDOWN_SECONDS - elapsed)
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"Anti-probing cooldown active: {prior_failed_attempts}/{MAX_FAILED_CLAIM_ATTEMPTS} "
+                f"failed verification attempts reached for this item pair. Please wait {retry_after}s before retrying."
+            ),
+            headers={"Retry-After": str(retry_after)},
+        )
+
     claimant_user = db.get(User, body.claimant_id)
     resolved_digilocker = (
         body.digilocker_verified
@@ -317,6 +366,7 @@ async def verify_match(
             chat_unlocked=False,
             handover_token=None,
             execution_mode=request.app.state.settings.ai_mode,
+            attempt_count=prior_failed_attempts + 1,
             status="rejected",
             created_at=now,
             updated_at=now,
@@ -355,6 +405,7 @@ async def verify_match(
             chat_unlocked=passed,
             handover_token=handover_token,
             execution_mode=request.app.state.settings.ai_mode,
+            attempt_count=1 if passed else (prior_failed_attempts + 1),
             status="verified" if passed else "rejected",
             created_at=now,
             updated_at=now,
@@ -374,6 +425,43 @@ async def verify_match(
         total_score = float(breakdown["total_score"])
         passed = category_compatible and temporal_passed and total_score >= 75.0
         handover_token = f"QR-{secrets.token_hex(8).upper()}" if passed else None
+        explainable_breakdown = {
+            "verification_tier": "tier_b",
+            "execution_mode": exec_mode,
+            "category_compatible": category_compatible,
+            "temporal_gate_passed": temporal_passed,
+            "temporal_reason": breakdown["temporal_reason"],
+            "threshold": 75.0,
+            "total_score": total_score,
+            "passed": passed,
+            "signals": [
+                {
+                    "name": "temporal_causality",
+                    "passed": temporal_passed,
+                    "reason": breakdown["temporal_reason"],
+                },
+                {
+                    "name": "interior_vision",
+                    "score": float(breakdown["interior_score"]),
+                    "max": 35.0,
+                },
+                {
+                    "name": "visual_twin",
+                    "score": float(breakdown["visual_twin_score"]),
+                    "max": 25.0,
+                },
+                {
+                    "name": "travel_ocr",
+                    "score": float(breakdown["travel_ocr_score"]),
+                    "max": 20.0,
+                },
+                {
+                    "name": "receipt_ocr",
+                    "score": float(breakdown["receipt_ocr_score"]),
+                    "max": 20.0,
+                },
+            ],
+        }
 
         claim = ClaimVerification(
             id=f"clm-{uuid.uuid4().hex[:12]}",
@@ -394,9 +482,11 @@ async def verify_match(
                     "resilience_meta": resilience_meta,
                 }
             ),
+            explainable_breakdown_json=json.dumps(explainable_breakdown),
             chat_unlocked=passed,
             handover_token=handover_token,
             execution_mode=exec_mode,
+            attempt_count=1 if passed else (prior_failed_attempts + 1),
             status="verified" if passed else "rejected",
             created_at=now,
             updated_at=now,
@@ -693,6 +783,64 @@ async def get_escrow_status(item_id: str, db: Session = Depends(get_db)) -> Escr
     if escrow is None:
         raise HTTPException(status_code=404, detail="Escrow not found")
     return _escrow_to_out(escrow)
+
+
+@router.post("/{claim_id}/proxy-qr", response_model=ProxyQrResponse)
+async def generate_proxy_qr(
+    request: Request,
+    claim_id: str,
+    body: ProxyQrRequest,
+    db: Session = Depends(get_db),
+) -> ProxyQrResponse:
+    claim = db.get(ClaimVerification, claim_id)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    if not claim.chat_unlocked:
+        raise HTTPException(status_code=403, detail="Proxy QR requires a verified claim")
+
+    settings = request.app.state.settings
+    now = utcnow()
+    expires_at = now + timedelta(hours=body.expires_in_hours)
+    delegate_name = body.delegate_name.strip()
+    delegate_last4 = body.delegate_last4.strip()[-4:]
+
+    payload = {
+        "typ": "proxy_handover",
+        "claim_id": claim.id,
+        "delegate_last4": delegate_last4,
+        "iat": int(now.timestamp()),
+        "exp": int(expires_at.timestamp()),
+        "nonce": secrets.token_hex(6),
+    }
+    proxy_token = jwt.encode(payload, settings.JWT_SIGNING_KEY, algorithm="HS256")
+    proxy_auth_hash = "0x" + hashlib.sha256(
+        f"{claim.id}|{proxy_token}|{delegate_last4}".encode()
+    ).hexdigest()
+
+    claim.proxy_qr_token = proxy_token
+    claim.proxy_delegate_name = delegate_name
+    claim.proxy_delegate_last4 = delegate_last4
+    claim.proxy_expires_at = expires_at
+    claim.updated_at = now
+    db.commit()
+    db.refresh(claim)
+
+    qr = qrcode.QRCode(box_size=6, border=2)
+    qr.add_data(f"FYNDER-PROXY:{claim.id}:{proxy_auth_hash[:18]}")
+    qr.make(fit=True)
+    img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    buf = io.BytesIO()
+    img.save(buf)
+
+    return ProxyQrResponse(
+        claim_id=claim.id,
+        proxy_qr_token=proxy_token,
+        proxy_auth_hash=proxy_auth_hash,
+        delegate_name=delegate_name,
+        delegate_last4=delegate_last4,
+        expires_at=expires_at,
+        qr_svg=buf.getvalue().decode("utf-8"),
+    )
 
 
 def _escrow_to_out(escrow: EscrowTx) -> EscrowStatusOut:

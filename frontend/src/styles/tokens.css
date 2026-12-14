@@ -1,0 +1,224 @@
+/* FYNDER — Calm Civic Trust Design Tokens */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Core surfaces */
+  --bg-canvas: #F8FAFC;
+  --bg-surface-1: #FFFFFF;
+  --bg-surface-2: #F1F5F9;
+  --bg-glass: rgba(255, 255, 255, 0.92);
+  --bg-glass-strong: rgba(248, 250, 252, 0.96);
+  --bg-glass-elevated: #FFFFFF;
+
+  /* Accents */
+  --accent-primary: #1E3A5F;
+  --accent-primary-hover: #172E4D;
+  --accent-primary-soft: rgba(30, 58, 95, 0.10);
+  --accent-teal: #0D9488;
+  --accent-gold: #D97706;
+  --accent-gold-hover: #B45309;
+  --accent-gold-soft: rgba(217, 119, 6, 0.12);
+  --accent-emerald: #0D9488;
+  --accent-emerald-soft: rgba(13, 148, 136, 0.12);
+  --accent-mint: #0F766E;
+
+  /* Semantic */
+  --status-success: #0D9488;
+  --status-warning: #D97706;
+  --status-danger: #E11D48;
+  --status-info: #1E3A5F;
+
+  /* Typography */
+  --text-primary: #1E293B;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --text-inverse: #FFFFFF;
+
+  /* Borders & highlights */
+  --border-subtle: rgba(30, 41, 59, 0.10);
+  --border-glass: rgba(30, 41, 59, 0.08);
+  --border-gold: rgba(217, 119, 6, 0.28);
+  --border-emerald: rgba(13, 148, 136, 0.28);
+  --specular-top: rgba(255, 255, 255, 0.85);
+
+  /* Ambient canvas glow */
+  --canvas-glow-a: rgba(13, 148, 136, 0.05);
+  --canvas-glow-b: rgba(30, 58, 95, 0.04);
+
+  /* Scrollbars */
+  --scrollbar-track: rgba(241, 245, 249, 0.8);
+  --scrollbar-thumb: rgba(100, 116, 139, 0.35);
+  --scrollbar-thumb-hover: rgba(30, 58, 95, 0.55);
+
+  /* Radii & Shadows */
+  --radius-card: 18px;
+  --radius-modal: 20px;
+  --shadow-card: 0 8px 24px -10px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-modal: 0 24px 60px -16px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Calm Slate-Navy surfaces */
+  --bg-canvas: #0B1320;
+  --bg-surface-1: #111C2E;
+  --bg-surface-2: #17253B;
+  --bg-glass: rgba(17, 28, 46, 0.88);
+  --bg-glass-strong: rgba(11, 19, 32, 0.94);
+  --bg-glass-elevated: #111C2E;
+
+  /* Accents */
+  --accent-primary: #2563EB;
+  --accent-primary-hover: #1D4ED8;
+  --accent-primary-soft: rgba(37, 99, 235, 0.18);
+  --accent-teal: #14B8A6;
+  --accent-gold: #F59E0B;
+  --accent-gold-hover: #D97706;
+  --accent-gold-soft: rgba(245, 158, 11, 0.15);
+  --accent-emerald: #14B8A6;
+  --accent-emerald-soft: rgba(20, 184, 166, 0.15);
+  --accent-mint: #5EEAD4;
+
+  /* Semantic */
+  --status-success: #14B8A6;
+  --status-warning: #F59E0B;
+  --status-danger: #FB7185;
+  --status-info: #38BDF8;
+
+  /* Typography */
+  --text-primary: #F8FAFC;
+  --text-secondary: #E2E8F0;
+  --text-muted: #94A3B8;
+  --text-inverse: #FFFFFF;
+
+  /* Borders & highlights */
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-glass: rgba(148, 163, 184, 0.14);
+  --border-gold: rgba(245, 158, 11, 0.30);
+  --border-emerald: rgba(20, 184, 166, 0.32);
+  --specular-top: rgba(255, 255, 255, 0.10);
+
+  /* Ambient canvas glow */
+  --canvas-glow-a: rgba(20, 184, 166, 0.08);
+  --canvas-glow-b: rgba(30, 58, 95, 0.14);
+
+  /* Scrollbars */
+  --scrollbar-track: rgba(17, 28, 46, 0.7);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.35);
+  --scrollbar-thumb-hover: rgba(245, 158, 11, 0.65);
+
+  /* Radii & Shadows */
+  --radius-card: 18px;
+  --radius-modal: 20px;
+  --shadow-card: 0 12px 32px -12px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+  --shadow-modal: 0 26px 70px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Forensic scanline animation */
+@keyframes fynder-scanline {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(420%);
+    opacity: 0;
+  }
+}
+
+@keyframes fynder-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.fynder-scanline {
+  position: relative;
+  overflow: hidden;
+}
+
+.fynder-scanline::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 22%;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--accent-emerald-soft),
+    var(--accent-emerald),
+    transparent
+  );
+  opacity: 0.28;
+  animation: fynder-scanline 2.6s ease-in-out infinite;
+}
+
+.fynder-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface-1) 0%,
+    var(--bg-surface-2) 50%,
+    var(--bg-surface-1) 100%
+  );
+  background-size: 200% 100%;
+  animation: fynder-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Calm Civic Trust surface helpers */
+.fynder-glass {
+  background: var(--bg-glass);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  transition: border-color 300ms ease, box-shadow 300ms ease, background-color 300ms ease;
+}
+
+.fynder-glass-bezel {
+  background: var(--bg-glass-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+}
+
+.font-display {
+  font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .fynder-scanline::after,
+  .fynder-shimmer {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

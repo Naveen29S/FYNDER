@@ -1,0 +1,98 @@
+name: fynder-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fynder}
+      POSTGRES_USER: ${POSTGRES_USER:-fynder}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fynder} -d ${POSTGRES_DB:-fynder}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - fynder_prod_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      ENVIRONMENT: ${ENVIRONMENT:-live}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENABLE_DEMO_SEED: ${ENABLE_DEMO_SEED:-false}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fynder}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-fynder}
+      REDIS_URL: ${REDIS_URL:-}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:-}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
+      GATEWAY_API_SECRET: ${GATEWAY_API_SECRET:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      POLYGON_AMOY_RPC_URL: ${POLYGON_AMOY_RPC_URL:-}
+      FYNDER_ESCROW_CONTRACT_ADDRESS: ${FYNDER_ESCROW_CONTRACT_ADDRESS:-}
+      DEPLOYER_PRIVATE_KEY: ${DEPLOYER_PRIVATE_KEY:-}
+      PLATFORM_WALLET_ADDRESS: ${PLATFORM_WALLET_ADDRESS:-}
+      INR_PER_MATIC: ${INR_PER_MATIC:-65.0}
+      AUTO_REFUND_WINDOW_DAYS: ${AUTO_REFUND_WINDOW_DAYS:-14}
+      REQUEST_TIMEOUT_SECONDS: ${REQUEST_TIMEOUT_SECONDS:-8.0}
+      UPSTREAM_TIMEOUT_SECONDS: ${UPSTREAM_TIMEOUT_SECONDS:-4.0}
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-100}
+      CLAIMS_RATE_LIMIT_RPM: ${CLAIMS_RATE_LIMIT_RPM:-10}
+      CB_FAILURE_THRESHOLD: ${CB_FAILURE_THRESHOLD:-3}
+      CB_RECOVERY_SECONDS: ${CB_RECOVERY_SECONDS:-30}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - fynder_prod_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api/v1}
+        VITE_WS_BASE_URL: ${VITE_WS_BASE_URL:-ws://localhost:8000/api/v1/ws}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - fynder_prod_net
+
+volumes:
+  pgdata:
+  uploads:
+
+networks:
+  fynder_prod_net:
+    driver: bridge

@@ -29,6 +29,9 @@ class User(Base):
     digilocker_last4: Mapped[str | None] = mapped_column(String(16), nullable=True)
     wallet_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     venue_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    upi_id_masked: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -88,6 +91,10 @@ class FoundPost(Base):
 
     anti_theft_status: Mapped[str] = mapped_column(String(32), default="queued")
     anti_theft_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    internal_exif_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    custody_receipt_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    anti_theft_risk_score: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(32), default="unclaimed", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -120,6 +127,12 @@ class ClaimVerification(Base):
     execution_mode: Mapped[str] = mapped_column(String(32), default="sandbox")
     deep_forensic_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     deep_forensic_status: Mapped[str] = mapped_column(String(32), default="queued")
+    explainable_breakdown_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proxy_qr_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    proxy_delegate_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    proxy_delegate_last4: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    proxy_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -159,6 +172,9 @@ class SmartTag(Base):
     masked_alert_channel: Mapped[str] = mapped_column(String(64))
     scan_count: Mapped[int] = mapped_column(Integer, default=0)
     last_scan_location: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    style_preset: Mapped[str] = mapped_column(String(32), default="keychain")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -169,6 +185,12 @@ class Venue(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
     venue_type: Mapped[str] = mapped_column(String(32))
+    city: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    address: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    operating_hours: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_safe_drop: Mapped[bool] = mapped_column(Boolean, default=True)
     api_quota_rpm: Mapped[int] = mapped_column(Integer, default=100)
     monthly_recovered_count: Mapped[int] = mapped_column(Integer, default=0)
     bounty_volume_inr: Mapped[float] = mapped_column(Float, default=0.0)
@@ -226,4 +248,45 @@ class LockscreenChallenge(Base):
     otp_code: Mapped[str] = mapped_column(String(32), index=True)
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Dispute(Base):
+    __tablename__ = "disputes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    claim_id: Mapped[str] = mapped_column(String(64), index=True)
+    opened_by_id: Mapped[str] = mapped_column(String(64), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="open", index=True)
+    moderator_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    actor_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    action: Mapped[str] = mapped_column(String(80), index=True)
+    resource_type: Mapped[str] = mapped_column(String(64), index=True)
+    resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class VenueSubscription(Base):
+    __tablename__ = "venue_subscriptions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    venue_id: Mapped[str] = mapped_column(String(64), index=True)
+    venue_name: Mapped[str] = mapped_column(String(160))
+    city: Mapped[str] = mapped_column(String(80), index=True)
+    plan_tier: Mapped[str] = mapped_column(String(32), default="starter", index=True)
+    monthly_inr: Mapped[float] = mapped_column(Float, default=0.0)
+    tag_quota: Mapped[int] = mapped_column(Integer, default=100)
+    status: Mapped[str] = mapped_column(String(32), default="active", index=True)
+    billing_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

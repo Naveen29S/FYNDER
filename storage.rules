@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Zero-Leakage: blurred finder previews are public read-only; client writes blocked
+    match /found-blurred/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Zero-Leakage: raw/private interior photos are strictly server-only
+    match /found-private/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Custody & escrow receipts: authenticated read only; server-only writes
+    match /receipts/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // Deny all other paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

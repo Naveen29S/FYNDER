@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import uuid
@@ -7,13 +8,20 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import EscrowTx, FoundPost, LostPost, Venue, ensure_utc, utcnow
-from app.schemas import FoundPostCreatedOut, FoundPostPublicOut, LostPostPublicOut
-from app.services.ai_verification_service import MAX_UPLOAD_BYTES, AIVerificationService, sha256_normalized
+from app.schemas import AiMatchCandidateResponse, FoundPostCreatedOut, FoundPostPublicOut, LostPostPublicOut
+from app.services.ai_verification_service import (
+    MAX_UPLOAD_BYTES,
+    AIVerificationService,
+    compute_ai_match_candidates,
+    sha256_normalized,
+    validate_image_magic_bytes,
+)
 from app.services.cache_service import CacheService
 from app.services.escrow_service import EscrowService
 from app.services.message_queue import MessageQueue
@@ -89,6 +97,101 @@ async def _read_bounded_upload(upload: Any, max_bytes: int = MAX_UPLOAD_BYTES) -
             )
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+def _compute_custody_hash(
+    found_id: str,
+    category: str,
+    found_location: str,
+    venue_id: str | None,
+    internal_dt: datetime,
+) -> str:
+    payload = f"{found_id}|{category}|{found_location}|{venue_id or 'citizen'}|{internal_dt.isoformat()}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _pdf_escape(text: str) -> str:
+    return (
+        text.encode("latin-1", "replace")
+        .decode("latin-1")
+        .replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+    )
+
+
+def _build_custody_receipt_pdf(
+    item_id: str,
+    category: str,
+    zone: str,
+    city: str | None,
+    custody_hash: str,
+    status_label: str,
+) -> bytes:
+    """Minimal deterministic pure-Python PDF 1.4 generator (zero external C deps)."""
+    lines = [
+        ("F2", 18, 50, 760, "FYNDER v2.0 - Good-Samaritan Custody Receipt"),
+        ("F1", 10, 50, 738, "Zero-Leakage Cryptographic Handover Certificate"),
+        ("F1", 11, 50, 700, f"Item ID:            {item_id}"),
+        ("F1", 11, 50, 680, f"Category:           {category}"),
+        ("F1", 11, 50, 660, f"Found Zone:         {zone}"),
+        ("F1", 11, 50, 640, f"City:               {city or 'Unspecified'}"),
+        ("F1", 11, 50, 620, f"Current Status:     {status_label}"),
+        ("F2", 11, 50, 585, "SHA-256 Custody Receipt Hash:"),
+        ("F1", 9, 50, 566, custody_hash),
+        ("F1", 9, 50, 520, "Privacy Notice: No raw photos, EXIF timestamps, or finder PII are stored here."),
+        ("F1", 9, 50, 502, "Verify authenticity against the FYNDER Safe-Drop Desk ledger."),
+    ]
+    stream_parts = ["BT"]
+    for font, size, x, y, text in lines:
+        stream_parts.append(f"/{font} {size} Tf")
+        stream_parts.append(f"1 0 0 1 {x} {y} Tm")
+        stream_parts.append(f"({_pdf_escape(text)}) Tj")
+    stream_parts.append("ET")
+    content_bytes = "\n".join(stream_parts).encode("latin-1")
+
+    objects = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        (
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n"
+        ),
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n",
+        (
+            f"6 0 obj\n<< /Length {len(content_bytes)} >>\nstream\n".encode("latin-1")
+            + content_bytes
+            + b"\nendstream\nendobj\n"
+        ),
+    ]
+
+    buf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: list[int] = [0]
+    for obj in objects:
+        offsets.append(len(buf))
+        buf.extend(obj)
+
+    xref_pos = len(buf)
+    buf.extend(f"xref\n0 {len(offsets)}\n".encode("latin-1"))
+    buf.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
+
+    buf.extend(
+        (
+            f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\n"
+            f"startxref\n{xref_pos}\n%%EOF\n"
+        ).encode("latin-1")
+    )
+    return bytes(buf)
+
+
+class LostPostUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=200)
+    lost_location: str | None = Field(default=None, min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    status: str | None = Field(default=None, max_length=32)
 
 
 def _clean_opt(val: Any) -> str | None:
@@ -363,6 +466,7 @@ async def create_found_post(request: Request, db: Session = Depends(get_db)) -> 
 
     ext_bytes = await _read_bounded_upload(ext_file, MAX_UPLOAD_BYTES)
     try:
+        validate_image_magic_bytes(ext_bytes)
         ext_proc = ai_service.process_upload_in_ram(ext_bytes, kind="exterior", apply_blur=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -373,6 +477,7 @@ async def create_found_post(request: Request, db: Session = Depends(get_db)) -> 
         int_bytes = await _read_bounded_upload(int_file, MAX_UPLOAD_BYTES)
         if int_bytes:
             try:
+                validate_image_magic_bytes(int_bytes)
                 int_proc = ai_service.process_upload_in_ram(int_bytes, kind="interior", apply_blur=False)
                 interior_path = int_proc.private_path
             except ValueError as exc:
@@ -405,8 +510,11 @@ async def create_found_post(request: Request, db: Session = Depends(get_db)) -> 
                 if venue is not None:
                     venue.fraud_alerts_count += 1
 
+    found_id = f"found-{uuid.uuid4().hex[:12]}"
+    custody_hash = _compute_custody_hash(found_id, category, found_location, venue_id, internal_found_at)
+
     found = FoundPost(
-        id=f"found-{uuid.uuid4().hex[:12]}",
+        id=found_id,
         finder_id=finder_id,
         venue_id=venue_id,
         category=category,
@@ -416,6 +524,7 @@ async def create_found_post(request: Request, db: Session = Depends(get_db)) -> 
         private_interior_path=interior_path,
         found_at=internal_found_at,
         exif_datetime_original=ext_proc.exif_datetime_original,
+        internal_exif_at=ext_proc.exif_datetime_original,
         exif_metadata_json=json.dumps(ext_proc.exif_metadata),
         private_serial_hash=sha256_normalized(serial_raw) if serial_raw else None,
         private_id_last4_hash=sha256_normalized(id_last4_raw) if id_last4_raw else None,
@@ -423,6 +532,7 @@ async def create_found_post(request: Request, db: Session = Depends(get_db)) -> 
         private_visual_phash=ext_proc.phash,
         private_smart_tag_id=smart_tag_id,
         anti_theft_status=initial_anti_theft,
+        custody_receipt_hash=custody_hash,
         status="unclaimed",
         created_at=utcnow(),
     )
@@ -496,3 +606,109 @@ async def list_found_posts(
     etag = await cache.set(cache_key, public_dicts, ttl_seconds=30)
     _attach_cache_headers(response, False, 30, etag)
     return [FoundPostPublicOut(**row) for row in public_dicts]
+
+
+@router.patch("/lost/{item_id}", response_model=LostPostPublicOut)
+async def update_lost_post(
+    request: Request,
+    item_id: str,
+    body: LostPostUpdateRequest,
+    db: Session = Depends(get_db),
+) -> LostPostPublicOut:
+    post = db.get(LostPost, item_id)
+    if post is None:
+        raise HTTPException(status_code=404, detail="Lost post not found")
+
+    if body.title is not None:
+        post.title = body.title.strip()
+    if body.lost_location is not None:
+        post.lost_location = body.lost_location.strip()
+    if body.description is not None:
+        post.description = body.description.strip()
+    if body.status is not None:
+        new_status = body.status.strip().lower()
+        if new_status not in {"open", "closed", "matched", "recovered", "refunded"}:
+            raise HTTPException(status_code=422, detail="Invalid status value")
+        post.status = new_status
+
+    db.commit()
+    db.refresh(post)
+
+    cache: CacheService = request.app.state.cache
+    await cache.invalidate_prefix("fynder:items:lost:public:")
+
+    escrow = (
+        db.execute(select(EscrowTx).where(EscrowTx.lost_post_id == post.id).order_by(EscrowTx.locked_at.desc()))
+        .scalars()
+        .first()
+    )
+    return LostPostPublicOut(
+        id=post.id,
+        owner_id=post.owner_id,
+        title=post.title,
+        category=post.category,
+        description=post.description,
+        lost_location=post.lost_location,
+        lost_at=ensure_utc(post.lost_at) or post.lost_at,
+        reward_inr=post.reward_inr,
+        escrow_mode=post.escrow_mode,
+        smart_tag_id=post.smart_tag_id,
+        status=post.status,
+        escrow_status=escrow.status if escrow else None,
+        escrow_expires_at=ensure_utc(escrow.expires_at) if escrow else None,
+        created_at=ensure_utc(post.created_at) or post.created_at,
+    )
+
+
+@router.get("/found/{item_id}/receipt.pdf")
+async def download_found_custody_receipt(
+    item_id: str,
+    db: Session = Depends(get_db),
+) -> Response:
+    found = db.get(FoundPost, item_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="Found post not found")
+
+    if not found.custody_receipt_hash:
+        found.custody_receipt_hash = _compute_custody_hash(
+            found.id,
+            found.category,
+            found.found_location,
+            found.venue_id,
+            ensure_utc(found.found_at) or utcnow(),
+        )
+        db.commit()
+        db.refresh(found)
+
+    pdf_bytes = _build_custody_receipt_pdf(
+        item_id=found.id,
+        category=found.category,
+        zone=found.found_location,
+        city=found.city,
+        custody_hash=found.custody_receipt_hash,
+        status_label=found.status,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="fynder-receipt-{found.id}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/matches", response_model=list[AiMatchCandidateResponse])
+async def get_ai_match_candidates(
+    lost_post_id: str | None = None,
+    db: Session = Depends(get_db),
+) -> list[AiMatchCandidateResponse]:
+    lost_stmt = select(LostPost).where(LostPost.status == "open")
+    if lost_post_id:
+        lost_stmt = lost_stmt.where(LostPost.id == lost_post_id)
+    lost_posts = list(db.execute(lost_stmt).scalars().all())
+    found_posts = list(
+        db.execute(select(FoundPost).where(FoundPost.status == "unclaimed")).scalars().all()
+    )
+    candidates = compute_ai_match_candidates(lost_posts, found_posts)
+    return [AiMatchCandidateResponse(**c) for c in candidates]

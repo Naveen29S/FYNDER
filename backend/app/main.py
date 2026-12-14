@@ -19,7 +19,7 @@ from app.middleware.rate_limiter import RateLimitMiddleware, SlidingWindowRateLi
 from app.middleware.timeout import TimeoutMiddleware
 from app.resilience.circuit_breaker import CircuitBreakerRegistry
 from app.resilience.retry import RetryMetricsTracker
-from app.routers import claims, items, smart_tags, system, venue_saas, ws
+from app.routers import auth, claims, disputes, items, maps, saas, smart_tags, system, venue_saas, venues, ws
 from app.services.ai_verification_service import AIVerificationService
 from app.services.cache_service import CacheService
 from app.services.cron_scheduler import CronScheduler
@@ -166,11 +166,24 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     )
 
     app_instance.include_router(system.router)
+    app_instance.include_router(auth.router)
+    app_instance.include_router(venues.router)
+    app_instance.include_router(maps.router)
+    app_instance.include_router(saas.router)
+    app_instance.include_router(disputes.router)
     app_instance.include_router(items.router)
     app_instance.include_router(claims.router)
     app_instance.include_router(smart_tags.router)
     app_instance.include_router(venue_saas.router)
     app_instance.include_router(ws.router)
+
+    @app_instance.get("/healthz", tags=["system"])
+    async def healthz_alias() -> dict[str, str]:
+        return {"status": "alive", "service": settings.SERVICE_NAME, "environment": settings.ENVIRONMENT}
+
+    @app_instance.get("/readyz", tags=["system"])
+    async def readyz_alias() -> dict[str, str]:
+        return {"status": "ready", "service": settings.SERVICE_NAME}
 
     # Ensure DB tables exist even if TestClient is instantiated without a context manager
     init_db()

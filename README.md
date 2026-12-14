@@ -1,26 +1,48 @@
 # FYNDER — Zero-Leakage AI Verification & Escrow-Protected Lost & Found Network
 
-**FYNDER** is a zero-leakage lost-and-found recovery platform and B2B transit/campus SaaS network combining **Category-Adaptive 2-Tier AI Verification**, **Dual-Mode Escrow** (`Polygon Amoy FynderEscrow.sol` + `UPI-Escrow` sandbox fallback with 85% Finder / 15% Fynder split and 14-day auto-refund), **RAM-only Auto-PII Blurring**, and **16 production system design patterns**.
-
-> **Build Status:**
-> - **Move 1 (Batch 1 — Infra, Edge & Smart Contract):** Implemented & validated (`.env.example`, `docker-compose.yml`, Nginx Reverse Proxy/LB/Gateway/Edge Cache, Kubernetes `infra/k8s/`, GitHub Actions CI/CD, and `contracts/FynderEscrow.sol` + Hardhat `6/6` tests passing).
-> - **Move 2 (Batch 2 — FastAPI Backend & 16 System Design Modules):** Implemented & verified (`ruff check`, `pytest` `25/25` passing covering FYNDER domain logic + all 16 system design concepts).
-> - **Move 3 (Batch 3 — Modal-Driven React 18 PWA):** Implemented & verified (`npm test` `8/8`, `npm run lint`, `npm run build`).
-> - **Move 4 (Batch 4 — Full-Stack & Live Browser Verification):** Verified live (`uvicorn` + `vite` at `http://localhost:5173`) across all 4 tabs, 7 modals, `X-Cache: HIT/MISS` telemetry, WS Masked Chat, Smart QR live push, Venue SaaS RBAC/Recharts, 14-day Simulate Expiry auto-refund, and Cron sweep.
+**FYNDER** is a zero-leakage lost-and-found recovery platform and B2B transit/campus SaaS network combining **Category-Adaptive 2-Tier AI Verification**, **Dual-Mode Escrow** (`Polygon Amoy FynderEscrow.sol` + `UPI-Escrow` sandbox fallback with 85% Finder / 15% Fynder split and 14-day auto-refund), **RAM-only Auto-PII Blurring**, **Commercial Venue SaaS**, **Firebase Auth/Firestore/Storage**, and **16 production system design patterns**.
 
 ---
 
-## Core Architecture & Features
+## First-Try Quickstart (`git clone` -> run)
 
-- **Zero-Leakage Finder Uploads:** Finders upload **only** photo(s) + found location. `found_at` and `created_at` are strictly omitted from public APIs (`GET /api/v1/items/found`) and edge/Redis caches; unblurred images and private interiors stay off public routes (`403 Forbidden` at Nginx `/uploads/private/`).
-- **Hybrid 2-Tier Verification + Async Queue:**
-  - **Tier A (100% Deterministic):** Live Lockscreen OTP (`FYN-XXXX`), SHA-256 Serial/IMEI + CEIR check, Wallet/ID masked-4-digit + DigiLocker, Pre-registered Smart QR Tag.
-  - **Tier B (5-Signal Forensics, Threshold >= 75/100):** Hidden Temporal Causality Gate (Hard Pass/Fail), Interior Vision Match (`0–35`), CLIP+DINOv2 Visual Twin (`0–25`), Travel/Presence OCR (`0–20`), Purchase Receipt OCR (`0–20`).
-  - Fast-path scorecard executes under Timeout + Retries (Exponential Backoff with Full Jitter) + Circuit Breaker guards, while `ai.deep_forensics` and `security.anti_theft_scan` run asynchronously via the Message Queue worker and push live completion badges over WebSockets.
+Works out-of-the-box in zero-config **Sandbox Mode** (SQLite + deterministic AI/escrow fallbacks — no API keys required):
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/Naveen29S/FYNDER.git
+cd FYNDER
+.\scripts\setup.ps1
+.\scripts\start.ps1
+```
+
+### macOS / Linux
+
+```bash
+git clone https://github.com/Naveen29S/FYNDER.git
+cd FYNDER
+chmod +x scripts/setup.sh scripts/start.sh
+./scripts/setup.sh
+./scripts/start.sh
+```
+
+- **Frontend PWA:** `http://127.0.0.1:5174`
+- **Backend API & Docs:** `http://127.0.0.1:8001/docs` (health: `/healthz`)
+
+---
+
+## Key Capabilities
+
+- **Zero-Leakage Finder Uploads:** Finders upload **only** photo(s) + found location. `found_at`, `internal_exif_at`, `created_at`, and private image paths are strictly omitted from public APIs (`GET /api/v1/items/found`) and caches; `/uploads/private/` returns `403 Forbidden`.
+- **Hybrid 2-Tier Verification + AI Auto-Match:**
+  - **Tier A (Deterministic):** Live Lockscreen OTP (`FYN-XXXX`), SHA-256 Serial/IMEI + CEIR check, Wallet/ID masked-4-digit + DigiLocker, Pre-registered Smart QR Tag.
+  - **Tier B (5-Signal Forensics, Threshold >= 75/100):** Temporal Causality Gate, Interior Vision Match (`0–35`), Visual Twin (`0–25`), Travel/Presence OCR (`0–20`), Purchase Receipt OCR (`0–20`).
+  - **AI Suggested Matches:** `GET /api/v1/items/matches` scores Lost <-> Found candidates (`>= 40%`) for 1-click verification.
 - **Dual-Mode Escrow (`85% Finder / 15% Fynder` + 14-Day Auto-Refund):**
-  - On-chain Solidity contract [`contracts/contracts/FynderEscrow.sol`](contracts/contracts/FynderEscrow.sol) on Polygon Amoy (`^0.8.20`) with deterministic `UPI-Escrow` sandbox fallback.
-  - Scheduled 14-day auto-refund sweep (`CronJob` / in-process scheduler) plus a live **Simulate Expiry** demo button in the Dual-QR Handover Modal.
-- **7 Interactive Modals:** Lost Alert + Escrow Lock, Zero-Leakage Found Upload, Tier A/B Forensic Scorecard + WS Masked Chat, Dual-QR Handover, Smart QR Tag Studio, 15s Venue Intake, and Live System Health & Cache/Resilience Inspector (`X-Cache` HIT/MISS, Rate Limits, Circuit Breakers, Service Discovery heartbeats, Cron/Queue status).
+  - Hardened [`contracts/contracts/FynderEscrow.sol`](contracts/contracts/FynderEscrow.sol) on Polygon Amoy (`nonReentrant`, `.call`, `releaseBountyViaProxy`, `Pausable` keeping refunds unblocked) + MetaMask EIP-1193 wallet integration (`web3Wallet.js`) + `UPI-Escrow` sandbox fallback.
+- **Safe-Drop Hubs, Proxy Pickup QR & Custody Receipt PDF:** Interactive Leaflet Safe-Drop map, delegated inter-city proxy QR tokens, offline IndexedDB queue, disputes queue, and downloadable Custody Receipt PDFs.
+- **Commercial Venue SaaS:** Plans (`Starter ₹0/mo`, `Transit Hub Pro ₹2,499/mo`, `Enterprise Airport ₹9,999/mo`), partner onboarding (`/api/v1/saas/onboard`), live B2B MRR + 15% B2C commission telemetry (`/api/v1/saas/revenue`), printable shelf QR sheets, bulk photo intake, and CSV export.
 
 ---
 
@@ -28,73 +50,69 @@
 
 ```text
 FYNDER/
-├── FYNDER.md                   # Master domain specification
-├── IMPLEMENTATION_PLAN.md      # 16-concept system design + modal/model blueprint
-├── .env.example                # Dual-mode LIVE / SANDBOX config
-├── docker-compose.yml          # Nginx + Backend + Worker + Frontend + Redis + Postgres
-├── .github/workflows/ci-cd.yml # Lint, pytest, Vite build, Hardhat compile/test, Docker/K8s
-├── infra/
-│   ├── nginx/                  # Reverse Proxy, API Gateway, LB, Rate Limit, Edge Cache, WS
-│   └── k8s/                    # Production Kubernetes manifests + HPA + CronJob + Ingress
-├── contracts/                  # FynderEscrow.sol + Hardhat config + deploy & unit tests
-├── backend/                    # FastAPI backend, 2-tier AI verifier, escrow & 16 system design modules
-└── frontend/                   # React 18 Vite PWA (4 tabs, 7 interactive modals) + multi-stage Dockerfile
+├── .env.example                # Root env template (Sandbox, Firebase, Polygon, Gemini)
+├── api/index.py                # Vercel Python serverless entrypoint (exports backend app)
+├── requirements.txt            # Root Python dependencies for Vercel Serverless
+├── vercel.json                 # Vercel full-stack config (/api/* -> Python, /* -> Vite SPA)
+├── firebase.json               # Firebase Firestore + Storage rules config
+├── storage.rules               # Zero-Leakage Firebase Storage rules
+├── render.yaml                 # Render Blueprint (fynder-backend + fynder-postgres)
+├── docker-compose.yml          # Full dev stack (Nginx, Backend, Worker, Frontend, Redis, Postgres)
+├── docker-compose.prod.yml     # Lean prod stack (Postgres 16, Backend /healthz, Frontend Nginx)
+├── scripts/                    # setup.ps1 / setup.sh & start.ps1 / start.sh
+├── contracts/                  # Hardened FynderEscrow.sol + Hardhat config & tests
+├── backend/                    # FastAPI API, AI verifier, escrow, auth, SaaS, Firestore bridge
+└── frontend/                   # React 18 Vite PWA (3D WebGL, Leaflet map, Firebase & Web3)
 ```
 
 ---
 
-## Quickstart (Batch 1 — Smart Contracts & Infra)
-
-### 1. Compile & Test Smart Contract (`FynderEscrow.sol`)
+## Manual Verification Commands
 
 ```bash
-cd contracts
-npm install
-npx hardhat compile
-npx hardhat test
-```
+# Smart Contracts (Hardhat)
+cd contracts && npm ci && npx hardhat compile && npx hardhat test
 
-Deploy to local Hardhat or Polygon Amoy (configured via root `.env`):
-
-```bash
-npx hardhat run scripts/deploy.js --network hardhat
-# Or for Polygon Amoy:
-# npx hardhat run scripts/deploy.js --network polygonAmoy
-```
-
-### 2. Validate Docker Compose, Nginx & Kubernetes Manifests
-
-```bash
-cp .env.example .env
-docker compose config
-# Validate Nginx edge config inside built image:
-docker build -t fynder-nginx:local ./infra/nginx
-docker run --rm --add-host backend:127.0.0.1 --add-host frontend:127.0.0.1 --entrypoint nginx fynder-nginx:local -t
-# Against a configured Kubernetes cluster:
-kubectl apply --dry-run=client -f infra/k8s/
-# Offline schema validation (no cluster required):
-kubeconform -strict -summary infra/k8s/
-```
-
-### 3. Run & Test FastAPI Backend (Batch 2 — Sandbox Mode)
-
-```bash
+# Backend (FastAPI + Ruff + Pytest)
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt ruff pytest
-ruff check app tests
-python -m pytest -v tests
-uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m ruff check app tests   # Linux/macOS: ./.venv/bin/python -m ruff check app tests
+.\.venv\Scripts\python.exe -m pytest -v             # Linux/macOS: ./.venv/bin/python -m pytest -v
+
+# Frontend (React 18 + Vite + ESLint)
+cd frontend && npm ci && npm test && npx eslint src --max-warnings 0 && npm run build
 ```
 
-### 4. Run & Test React 18 Vite PWA Frontend (Batch 3)
+---
 
-```bash
-cd frontend
-npm install
-npm test
-npm run lint
-npm run build
-npm run dev -- --port 5173
-```
+## Cloud Deployment (Vercel + Firebase + Web3)
+
+### 1. Vercel Full-Stack (`vercel.json` + `api/index.py`)
+
+1. Import `Naveen29S/FYNDER` into Vercel. [`vercel.json`](vercel.json) builds `frontend/` into `frontend/dist`, routes `/api/(.*)` to [`api/index.py`](api/index.py) using root [`requirements.txt`](requirements.txt), and rewrites `/(.*)` to `/index.html` with security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`).
+2. Set environment variables in Vercel Project Settings:
+   - Backend: `ENVIRONMENT=live`, `APP_ENV=production`, `ENABLE_DEMO_SEED=false`, `DATABASE_URL`, `JWT_SIGNING_KEY`, `GATEWAY_API_SECRET`, `GEMINI_API_KEY` (optional), `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`.
+   - Frontend: `VITE_API_BASE_URL=/api/v1`, `VITE_FIREBASE_*`, `VITE_ESCROW_CONTRACT_ADDRESS`.
+
+### 2. Firebase (Auth, Firestore & Zero-Leakage Storage)
+
+1. Create a Firebase project and enable **Google Sign-In** (Authentication), **Firestore**, and **Storage**.
+2. Deploy Storage & Firestore rules from repo root:
+   ```bash
+   firebase deploy --only storage,firestore
+   ```
+   [`storage.rules`](storage.rules) enforces zero-leakage: `found-blurred/` is public read-only, `found-private/` blocks all client reads/writes, and `receipts/` allows authenticated reads only.
+3. Add `VITE_FIREBASE_*` keys to `frontend/.env` (or Vercel) and `FIREBASE_PROJECT_ID` / `FIREBASE_SERVICE_ACCOUNT_JSON` to `.env` (or Vercel).
+
+### 3. Polygon Amoy Web3 Escrow (`FynderEscrow.sol`)
+
+1. Deploy `FynderEscrow.sol` to Polygon Amoy (`chainId: 80002`):
+   ```bash
+   cd contracts
+   npx hardhat run scripts/deploy.js --network polygonAmoy
+   ```
+2. Set `FYNDER_ESCROW_CONTRACT_ADDRESS` (backend) and `VITE_ESCROW_CONTRACT_ADDRESS` (frontend) to the deployed contract address. Users with MetaMask on Polygon Amoy can lock and release bounties on-chain directly from the UI.
+
+### 4. Alternative: Docker Compose Prod or Render
+
+- **Docker Compose:** `cp .env.example .env && docker compose -f docker-compose.prod.yml up --build -d`
+- **Render:** Create a Blueprint from [`render.yaml`](render.yaml) (`fynder-backend` + `fynder-postgres`).

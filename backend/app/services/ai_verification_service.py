@@ -34,8 +34,22 @@ logger = logging.getLogger("fynder.ai")
 
 TOKEN_SPLIT_RE = re.compile(r"[a-z0-9]+")
 STOLEN_TEST_PREFIXES = ("3599990000", "9900009900")
-MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
+ALLOWED_IMAGE_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
+
+
+def validate_image_magic_bytes(raw_bytes: bytes) -> str:
+    """Validate image magic-byte signature for JPEG, PNG, or WEBP only."""
+    if not raw_bytes or len(raw_bytes) < 12:
+        raise ValueError("Uploaded image is empty or invalid")
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return "JPEG"
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "PNG"
+    if raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return "WEBP"
+    raise ValueError("Invalid image file signature: only JPEG, PNG, and WEBP are supported")
 
 
 def sha256_normalized(value: str) -> str:
@@ -230,13 +244,18 @@ class AIVerificationService:
         kind: str = "exterior",
         apply_blur: bool = True,
     ) -> ProcessedImageResult:
-        if not raw_bytes or len(raw_bytes) < 8:
+        if not raw_bytes or len(raw_bytes) < 12:
             raise ValueError("Uploaded image is empty or invalid")
         if len(raw_bytes) > MAX_UPLOAD_BYTES:
             raise ValueError(f"Uploaded image exceeds max size of {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+        expected_fmt = validate_image_magic_bytes(raw_bytes)
 
         try:
             pil_img = Image.open(io.BytesIO(raw_bytes))
+            if (pil_img.format or "").upper() not in ALLOWED_IMAGE_FORMATS or (
+                pil_img.format or ""
+            ).upper() != expected_fmt:
+                raise ValueError("Unsupported or mismatched image format: only JPEG, PNG, and WEBP are allowed")
             if (pil_img.width * pil_img.height) > MAX_IMAGE_PIXELS:
                 raise ValueError("Uploaded image resolution exceeds maximum allowed dimensions")
             pil_img.load()
@@ -750,3 +769,65 @@ async def run_deep_forensics_job(payload: dict[str, Any]) -> dict[str, Any]:
         "exif_tamper_check": "passed",
         "anti_spoof_confidence": 0.96,
     }
+
+
+def compute_ai_match_candidates(
+    lost_posts: list[LostPost],
+    found_posts: list[FoundPost],
+    *,
+    min_score: float = 40.0,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Score open lost posts against unclaimed found posts using Zero-Leakage public signals."""
+    best_by_found: dict[str, dict[str, Any]] = {}
+
+    for found in found_posts:
+        found_cat = (found.category or "other").strip().lower()
+        found_loc_tokens = tokenize(f"{found.found_location} {found.city or ''}")
+        found_kw_tokens = tokenize(f"{found.category} {found.found_location} {found.city or ''}")
+
+        for lost in lost_posts:
+            lost_cat = (lost.category or "other").strip().lower()
+            score = 0.0
+            reasons: list[str] = []
+
+            if lost_cat == found_cat:
+                score += 50.0
+                reasons.append(f"Category match ({found_cat})")
+            elif AIVerificationService._categories_compatible(lost_cat, found_cat):
+                score += 25.0
+                reasons.append(f"Compatible category ({lost_cat} / {found_cat})")
+
+            lost_loc_tokens = tokenize(lost.lost_location)
+            loc_overlap = lost_loc_tokens & found_loc_tokens
+            if loc_overlap:
+                score += 25.0
+                reasons.append(f"Location overlap ({', '.join(sorted(loc_overlap)[:2])})")
+
+            lost_kw_tokens = tokenize(f"{lost.title} {lost.description} {lost.lost_location}")
+            kw_overlap = lost_kw_tokens & found_kw_tokens
+            if kw_overlap:
+                kw_pts = min(25.0, round(25.0 * (len(kw_overlap) / max(1, len(found_kw_tokens))), 1))
+                if kw_pts > 0:
+                    score += kw_pts
+                    reasons.append("Keyword & zone similarity")
+
+            score = round(min(100.0, score), 1)
+            if score < min_score:
+                continue
+
+            existing = best_by_found.get(found.id)
+            if existing is None or score > existing["confidence_score"]:
+                best_by_found[found.id] = {
+                    "found_post_id": found.id,
+                    "category": found.category,
+                    "found_location": found.found_location,
+                    "city": found.city,
+                    "blurred_exterior_url": found.blurred_exterior_url,
+                    "confidence_score": score,
+                    "match_reasons": reasons,
+                    "venue_id": found.venue_id,
+                }
+
+    ranked = sorted(best_by_found.values(), key=lambda c: c["confidence_score"], reverse=True)
+    return ranked[:limit]

@@ -3,10 +3,12 @@ from __future__ import annotations
 import hashlib
 import io
 import uuid
+from typing import Literal
 
 import qrcode
 import qrcode.image.svg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -79,6 +81,56 @@ async def create_smart_tag(
 
     cache: CacheService = request.app.state.cache
     await cache.delete(f"fynder:tags:scan:{tag_id}")
+
+    return SmartTagOut(
+        tag_id=tag.tag_id,
+        item_label=tag.item_label,
+        category=tag.category,
+        owner_hash=tag.owner_hash,
+        masked_alert_channel=tag.masked_alert_channel,
+        scan_count=tag.scan_count,
+        last_scan_location=tag.last_scan_location,
+        status=tag.status,
+        qr_svg=_render_qr_svg(tag.tag_id),
+        created_at=ensure_utc(tag.created_at) or tag.created_at,
+    )
+
+
+class SmartTagUpdateRequest(BaseModel):
+    is_active: bool | None = None
+    status: Literal["active", "paused"] | None = None
+    style_preset: Literal["keychain", "luggage", "sticker"] | None = None
+    item_label: str | None = Field(default=None, min_length=2, max_length=160)
+
+
+@router.patch("/{tag_id}", response_model=SmartTagOut)
+async def update_smart_tag(
+    request: Request,
+    tag_id: str,
+    body: SmartTagUpdateRequest,
+    db: Session = Depends(get_db),
+) -> SmartTagOut:
+    normalized = tag_id.strip().upper()
+    tag = db.get(SmartTag, normalized)
+    if tag is None:
+        raise HTTPException(status_code=404, detail="FYNDER Smart QR Tag not found")
+
+    if body.is_active is not None:
+        tag.is_active = body.is_active
+        tag.status = "active" if body.is_active else "paused"
+    if body.status is not None:
+        tag.status = body.status
+        tag.is_active = body.status == "active"
+    if body.style_preset is not None:
+        tag.style_preset = body.style_preset
+    if body.item_label is not None:
+        tag.item_label = body.item_label.strip()
+
+    db.commit()
+    db.refresh(tag)
+
+    cache: CacheService = request.app.state.cache
+    await cache.delete(f"fynder:tags:scan:{normalized}")
 
     return SmartTagOut(
         tag_id=tag.tag_id,

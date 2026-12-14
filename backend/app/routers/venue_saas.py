@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import json
 import uuid
 
@@ -214,3 +216,70 @@ async def get_venue_analytics(
     response.headers["Cache-Control"] = "public, max-age=60"
     response.headers["ETag"] = etag
     return analytics
+
+
+@router.get("/export.csv")
+async def export_venue_audit_csv(
+    request: Request,
+    venue_id: str | None = None,
+    db: Session = Depends(get_db),
+) -> Response:
+    user = getattr(request.state, "user", None) or {}
+    role = str(user.get("role") or "citizen")
+    if role not in {"venue_staff", "admin"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Only venue_staff or admin may export venue audit logs",
+        )
+
+    target_venue_id = venue_id or request.headers.get("x-venue-id") or user.get("venue_id") or "venue-cmrl-central"
+    if role == "venue_staff" and user.get("venue_id") and target_venue_id != user["venue_id"]:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Tenant isolation: staff for '{user['venue_id']}' cannot export venue '{target_venue_id}'.",
+        )
+
+    stmt = (
+        select(FoundPost)
+        .where(FoundPost.venue_id == target_venue_id)
+        .order_by(FoundPost.id.asc())
+    )
+    items = db.execute(stmt).scalars().all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    # Strictly zero citizen PII, zero raw paths, zero exact EXIF/found timestamps
+    writer.writerow(
+        [
+            "item_id",
+            "venue_id",
+            "category",
+            "zone",
+            "city",
+            "status",
+            "anti_theft_status",
+            "custody_receipt_hash",
+        ]
+    )
+    for item in items:
+        writer.writerow(
+            [
+                item.id,
+                item.venue_id or "",
+                item.category,
+                item.found_location,
+                item.city or "",
+                item.status,
+                item.anti_theft_status,
+                item.custody_receipt_hash or "",
+            ]
+        )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="fynder-audit-{target_venue_id}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )

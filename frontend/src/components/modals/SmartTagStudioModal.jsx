@@ -1,8 +1,29 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Printer, QrCode, Radio, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Printer,
+  QrCode,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+  Tag
+} from "lucide-react";
 import ModalShell from "./ModalShell";
-import { CATEGORIES, createSmartTag, scanSmartTag } from "../../services/api";
+import { GoldButton, StatusPill, useToast } from "../ui/index.js";
+import {
+  CATEGORIES,
+  createSmartTag,
+  scanSmartTag,
+  updateSmartTag
+} from "../../services/api";
 import { BackendQrSvg } from "../../utils/qrMatrix";
+
+const STYLE_PRESETS = [
+  { id: "keychain", label: "Keychain", caption: "Keys & Everyday Carry", defaultCategory: "keys" },
+  { id: "luggage", label: "Luggage", caption: "Bag & Transit Tag", defaultCategory: "bag" },
+  { id: "sticker", label: "Sticker", caption: "Laptop / Phone Decal", defaultCategory: "laptop" }
+];
 
 export default function SmartTagStudioModal({
   open,
@@ -14,7 +35,9 @@ export default function SmartTagStudioModal({
   onTagCreated,
   onTagScanned
 }) {
+  const toast = useToast();
   const [mode, setMode] = useState(initialMode); // "create" | "scan"
+  const [stylePreset, setStylePreset] = useState("keychain");
   const [itemLabel, setItemLabel] = useState("");
   const [category, setCategory] = useState("bag");
   const [customTagId, setCustomTagId] = useState("");
@@ -25,6 +48,7 @@ export default function SmartTagStudioModal({
   const [createdTag, setCreatedTag] = useState(null);
   const [scanResult, setScanResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [presetSaving, setPresetSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -35,11 +59,33 @@ export default function SmartTagStudioModal({
     if (selectedTag) {
       setCreatedTag(selectedTag);
       setScanTagId(selectedTag.tag_id);
+      if (selectedTag.style_preset && STYLE_PRESETS.some((p) => p.id === selectedTag.style_preset)) {
+        setStylePreset(selectedTag.style_preset);
+      }
     } else {
       setCreatedTag(null);
       setScanTagId(tags[0]?.tag_id || "");
     }
   }, [open, initialMode, selectedTag, tags]);
+
+  const handleSelectPreset = async (preset) => {
+    setStylePreset(preset.id);
+    if (!createdTag) {
+      setCategory(preset.defaultCategory);
+      return;
+    }
+    setPresetSaving(true);
+    try {
+      const updated = await updateSmartTag(createdTag.tag_id, { style_preset: preset.id });
+      setCreatedTag((prev) => ({ ...prev, ...updated, style_preset: preset.id }));
+      toast.success("Preset Updated", `${createdTag.tag_id} set to ${preset.label} format.`);
+      if (onTagCreated) onTagCreated(updated);
+    } catch {
+      // Keep local preview preset even if backend update fails
+    } finally {
+      setPresetSaving(false);
+    }
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -58,11 +104,18 @@ export default function SmartTagStudioModal({
       if (customTagId.trim()) {
         payload.tag_id = customTagId.trim().toUpperCase();
       }
-      const tag = await createSmartTag(payload);
+      let tag = await createSmartTag(payload);
+      try {
+        const patched = await updateSmartTag(tag.tag_id, { style_preset: stylePreset });
+        tag = { ...tag, ...patched, style_preset: stylePreset };
+      } catch {
+        tag = { ...tag, style_preset: stylePreset };
+      }
       setCreatedTag(tag);
       setScanTagId(tag.tag_id);
       setItemLabel("");
       setCustomTagId("");
+      toast.success("Smart QR Tag Created", `${tag.tag_id} (${stylePreset}) ready to print.`);
       if (onTagCreated) onTagCreated(tag);
     } catch (err) {
       setError(err?.detail || err?.message || "Failed to generate FYNDER Smart QR tag.");
@@ -85,6 +138,7 @@ export default function SmartTagStudioModal({
         notify: true
       });
       setScanResult(res);
+      toast.info("Finder Alert Sent", `${res.tag_id} scanned at ${res.last_scan_location}.`);
       if (onTagScanned) onTagScanned(res);
     } catch (err) {
       setError(err?.detail || err?.message || "Smart tag scan failed.");
@@ -93,60 +147,101 @@ export default function SmartTagStudioModal({
     }
   };
 
+  const activePresetMeta = STYLE_PRESETS.find((p) => p.id === stylePreset) || STYLE_PRESETS[0];
+
   return (
     <ModalShell
       open={open}
       onClose={onClose}
-      title="FYNDER Smart QR Asset Tag Studio"
-      subtitle="Generate printable zero-PII QR stickers or simulate an anonymous scan-to-alert pushed over WebSocket."
+      title="FYNDER Smart QR Tag Studio"
+      subtitle="Create printable QR tags (Keychain, Luggage, or Sticker) so anyone who finds your item can alert you privately."
       badge={
-        <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300">
-          Zero-PII QR Recovery
-        </span>
+        <StatusPill tone="emerald" size="xs" icon={ShieldCheck}>
+          Private QR Tag
+        </StatusPill>
       }
       maxWidth="max-w-2xl"
     >
       <div className="space-y-4">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setMode("create")}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
               mode === "create"
-                ? "border-cyan-400 bg-cyan-500/15 text-cyan-200"
-                : "border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                ? "border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <QrCode className="h-3.5 w-3.5" />
-            Generate Printable Sticker
+            Generate Printable Tag
           </button>
           <button
             type="button"
             onClick={() => setMode("scan")}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
               mode === "scan"
-                ? "border-emerald-400 bg-emerald-500/15 text-emerald-200"
-                : "border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200"
+                ? "border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Radio className="h-3.5 w-3.5" />
-            Simulate Anonymous Scan-to-Alert
+            Test Tag Scan Alert
           </button>
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
             <span>{error}</span>
           </div>
         )}
 
         {mode === "create" ? (
           <div className="space-y-4">
-            <form onSubmit={handleCreate} className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+            {/* Preset Selector: keychain | luggage | sticker */}
+            <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                  Tag Format Preset
+                </span>
+                <span className="text-[10px] font-medium uppercase text-[var(--text-muted)]">
+                  {presetSaving ? "Saving preset..." : activePresetMeta.label}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {STYLE_PRESETS.map((preset) => {
+                  const active = stylePreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectPreset(preset)}
+                      className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
+                        active
+                          ? "border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] shadow-sm"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]/40 hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-semibold">
+                        <Tag className="h-3 w-3" />
+                        {preset.label}
+                      </span>
+                      <span className="mt-0.5 text-[10px] opacity-80">{preset.caption}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleCreate}
+              className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-4"
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1 sm:col-span-2">
-                  <span className="text-xs text-slate-300">Asset Label *</span>
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">Item Label *</span>
                   <input
                     type="text"
                     required
@@ -155,16 +250,16 @@ export default function SmartTagStudioModal({
                     value={itemLabel}
                     onChange={(e) => setItemLabel(e.target.value)}
                     placeholder="e.g. Sony WH-1000XM5 Case / College ID Holder"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-xs text-slate-300">Category</span>
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">Category</span>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                   >
                     {CATEGORIES.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -175,58 +270,64 @@ export default function SmartTagStudioModal({
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-xs text-slate-300">Custom Tag ID (Optional)</span>
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">Custom Tag ID (Optional)</span>
                   <input
                     type="text"
                     value={customTagId}
                     onChange={(e) => setCustomTagId(e.target.value.toUpperCase())}
                     placeholder="Auto-generated if blank"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                   />
                 </label>
               </div>
 
               <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
-                >
+                <GoldButton type="submit" variant="primary" size="sm" loading={loading}>
                   {loading ? "Generating QR..." : "Generate Smart QR Tag"}
-                </button>
+                </GoldButton>
               </div>
             </form>
 
             {createdTag && (
-              <div className="flex flex-col items-center gap-4 rounded-xl border border-cyan-500/30 bg-slate-950 p-4 sm:flex-row">
-                <BackendQrSvg
-                  svgMarkup={createdTag.qr_svg}
-                  fallbackValue={createdTag.tag_id}
-                  size={150}
-                />
+              <div className="flex flex-col items-center gap-4 rounded-2xl border border-[var(--border-emerald)] bg-[var(--bg-surface-2)]/70 p-4 sm:flex-row">
+                <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-sm">
+                  <BackendQrSvg
+                    svgMarkup={createdTag.qr_svg}
+                    fallbackValue={createdTag.tag_id}
+                    size={150}
+                  />
+                </div>
                 <div className="flex-1 space-y-2 text-xs">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                    {createdTag.item_label}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[var(--accent-emerald)]" />
+                    <span className="text-sm font-semibold text-[var(--text-primary)]">
+                      {createdTag.item_label}
+                    </span>
+                    <StatusPill tone="gold" size="xs">
+                      {createdTag.style_preset || stylePreset}
+                    </StatusPill>
                   </div>
-                  <div className="font-mono text-cyan-300">{createdTag.tag_id}</div>
-                  <div className="text-slate-400">
-                    Masked Alert Channel:{" "}
-                    <code className="rounded bg-slate-900 px-1.5 py-0.5 text-emerald-300">
+                  <div className="font-mono font-semibold text-[var(--accent-primary)]">
+                    {createdTag.tag_id}
+                  </div>
+                  <div className="text-[var(--text-secondary)]">
+                    Private Alert Channel:{" "}
+                    <code className="rounded bg-[var(--bg-surface-1)] px-1.5 py-0.5 font-mono text-[var(--accent-mint)]">
                       {createdTag.masked_alert_channel}
                     </code>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    Owner Hash: <span className="font-mono">{createdTag.owner_hash}</span> (Zero phone/email embedded)
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Tag Hash: <span className="font-mono text-[var(--text-secondary)]">{createdTag.owner_hash}</span>{" "}
+                    (No phone or email stored)
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => window.print()}
-                      className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
+                      className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]"
                     >
-                      <Printer className="h-3.5 w-3.5" />
-                      Print Sticker
+                      <Printer className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      Print {activePresetMeta.label}
                     </button>
                     <button
                       type="button"
@@ -234,7 +335,7 @@ export default function SmartTagStudioModal({
                         setScanTagId(createdTag.tag_id);
                         setMode("scan");
                       }}
-                      className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      className="flex items-center gap-1 rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-mint)] transition hover:brightness-95"
                     >
                       <Radio className="h-3.5 w-3.5" />
                       Test Scan Now
@@ -245,10 +346,13 @@ export default function SmartTagStudioModal({
             )}
           </div>
         ) : (
-          <form onSubmit={handleSimulateScan} className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+          <form
+            onSubmit={handleSimulateScan}
+            className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-4"
+          >
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block space-y-1">
-                <span className="text-xs text-slate-300">Smart Tag ID *</span>
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Smart Tag ID *</span>
                 <input
                   type="text"
                   required
@@ -256,7 +360,7 @@ export default function SmartTagStudioModal({
                   value={scanTagId}
                   onChange={(e) => setScanTagId(e.target.value.toUpperCase())}
                   placeholder="FYN-TAG-CMRL01"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-emerald)] focus:outline-none"
                 />
                 <datalist id="smart-tag-scan-list">
                   {tags.map((t) => (
@@ -268,49 +372,52 @@ export default function SmartTagStudioModal({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs text-slate-300">Scanner Transit Location</span>
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Scan Location</span>
                 <input
                   type="text"
                   required
                   value={scanLocation}
                   onChange={(e) => setScanLocation(e.target.value)}
                   placeholder="CMRL Central Gate B"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-emerald)] focus:outline-none"
                 />
               </label>
             </div>
 
             <div className="flex justify-end">
-              <button
+              <GoldButton
                 type="submit"
-                disabled={loading}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                variant="emerald"
+                size="sm"
+                loading={loading}
+                leftIcon={Radio}
               >
-                <Radio className="h-3.5 w-3.5" />
-                {loading ? "Dispatching WS Alert..." : "Simulate Anonymous Scan"}
-              </button>
+                {loading ? "Sending Alert..." : "Send Test Scan Alert"}
+              </GoldButton>
             </div>
 
             {scanResult && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-100">
-                <div className="flex items-center gap-2 font-semibold text-emerald-300">
+              <div className="rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-3.5 text-xs text-[var(--text-primary)]">
+                <div className="flex items-center gap-2 font-semibold text-[var(--accent-mint)]">
                   <CheckCircle2 className="h-4 w-4" />
-                  Anonymous Scan Alert Dispatched via Queue + WebSocket
+                  Finder Scan Alert Sent
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
                   <div>
-                    <span className="text-slate-400">Item:</span> {scanResult.item_label}
+                    <span className="text-[var(--text-muted)]">Item:</span> {scanResult.item_label}
                   </div>
                   <div>
-                    <span className="text-slate-400">Scan Count:</span>{" "}
-                    <strong className="font-mono text-white">{scanResult.scan_count}</strong>
+                    <span className="text-[var(--text-muted)]">Scan Count:</span>{" "}
+                    <strong className="font-mono text-[var(--text-primary)]">{scanResult.scan_count}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-400">Masked Channel:</span>{" "}
-                    <code className="text-cyan-300">{scanResult.masked_alert_channel}</code>
+                    <span className="text-[var(--text-muted)]">Alert Channel:</span>{" "}
+                    <code className="font-mono text-[var(--accent-primary)]">
+                      {scanResult.masked_alert_channel}
+                    </code>
                   </div>
                   <div>
-                    <span className="text-slate-400">Last Scan:</span> {scanResult.last_scan_location}
+                    <span className="text-[var(--text-muted)]">Last Scan:</span> {scanResult.last_scan_location}
                   </div>
                 </div>
               </div>

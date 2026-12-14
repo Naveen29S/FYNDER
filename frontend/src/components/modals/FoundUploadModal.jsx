@@ -1,7 +1,27 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Camera, CheckCircle2, EyeOff, Lock, ShieldAlert, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  EyeOff,
+  FileDown,
+  Lock,
+  ShieldAlert,
+  Sparkles,
+  WifiOff
+} from "lucide-react";
 import ModalShell from "./ModalShell";
-import { CATEGORIES, VENUES, createFoundPost, getAsyncJob, resolveMediaUrl } from "../../services/api";
+import GoogleMapLocationPicker from "../maps/GoogleMapLocationPicker";
+import { StatusPill } from "../ui/index.js";
+import {
+  CATEGORIES,
+  VENUES,
+  createFoundPost,
+  getAsyncJob,
+  getCustodyReceiptUrl,
+  resolveMediaUrl
+} from "../../services/api";
+import { enqueueOfflineReport } from "../../services/offlineQueue";
 
 export default function FoundUploadModal({ open, onClose, onCreated }) {
   const [exteriorPhoto, setExteriorPhoto] = useState(null);
@@ -14,6 +34,7 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
   const [error, setError] = useState("");
   const [createdResult, setCreatedResult] = useState(null);
   const [jobStatus, setJobStatus] = useState(null);
+  const [offlineSaved, setOfflineSaved] = useState(null);
 
   useEffect(() => {
     if (!open) {
@@ -56,7 +77,22 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
     setError("");
     setCreatedResult(null);
     setJobStatus(null);
+    setOfflineSaved(null);
     onClose();
+  };
+
+  const saveReportOffline = async () => {
+    const entry = await enqueueOfflineReport({
+      kind: "found",
+      payload: {
+        found_location: foundLocation.trim(),
+        category,
+        venue_id: venueId || null,
+        exterior_photo_name: exteriorPhoto?.name || null,
+        interior_photo_name: interiorPhoto?.name || null
+      }
+    });
+    setOfflineSaved(entry);
   };
 
   const handleSubmit = async (e) => {
@@ -64,7 +100,7 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
     setError("");
 
     if (!exteriorPhoto) {
-      setError("Exterior photo is required so RAM-only PII blur can generate a safe public preview.");
+      setError("An exterior photo is required so we can create a blurred preview.");
       return;
     }
     if (foundLocation.trim().length < 2) {
@@ -72,8 +108,8 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
       return;
     }
 
-    // Strict Zero-Leakage payload: ONLY photo(s) + found_location + category (+ optional venue_id).
-    // ZERO description text, ZERO finder questions.
+    // Strict privacy payload: ONLY photo(s) + found_location + category (+ optional venue_id).
+    // No description text, no finder questions.
     const fd = new FormData();
     fd.append("exterior_photo", exteriorPhoto);
     if (interiorPhoto) {
@@ -87,12 +123,24 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
 
     setSubmitting(true);
     try {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        await saveReportOffline();
+        return;
+      }
       const res = await createFoundPost(fd);
       setCreatedResult(res);
       setJobStatus({ status: "queued", job_id: res.anti_theft_job_id });
       if (onCreated) onCreated(res);
     } catch (err) {
-      setError(err?.detail || err?.message || "Failed to upload found item.");
+      const isOfflineNetworkError =
+        (typeof navigator !== "undefined" && navigator.onLine === false) ||
+        err?.status === 0 ||
+        err?.errorCode === "network_error";
+      if (isOfflineNetworkError) {
+        await saveReportOffline();
+      } else {
+        setError(err?.detail || err?.message || "Failed to upload found item.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -102,63 +150,132 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
     <ModalShell
       open={open}
       onClose={handleResetAndClose}
-      title="Report Found Item (Zero-Leakage Upload)"
-      subtitle="Upload ONLY photo(s) + found location + category. No finder text descriptions or questions allowed."
+      title="I Found an Item"
+      subtitle="Upload a photo, location, and category. Photos stay blurred until ownership is verified."
       badge={
-        <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-          Zero-Leakage Guard
-        </span>
+        <StatusPill tone="emerald" size="xs">
+          Blurred until verified
+        </StatusPill>
       }
       maxWidth="max-w-xl"
     >
-      {createdResult ? (
+      {offlineSaved ? (
         <div className="space-y-4">
-          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
-              <CheckCircle2 className="h-5 w-5" />
-              Found Item Published with RAM-Only PII Blur
+          <div className="rounded-2xl border border-[var(--border-gold)] bg-[var(--accent-gold-soft)] p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--accent-gold)]">
+              <WifiOff className="h-5 w-5" />
+              Saved offline — will sync when online
             </div>
-            <p className="mt-1 text-xs text-slate-300">
-              Raw unblurred image &amp; EXIF timestamp are locked in private server storage and{" "}
-              <strong className="text-white">never exposed</strong> on the public feed.
+            <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+              Your protected found report is saved safely in local storage. Reconnect to the network to upload it
+              and create the blurred preview.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 text-xs">
+              <div>
+                <div className="text-[var(--text-muted)]">Queue ID</div>
+                <div className="font-mono text-[var(--accent-gold)]">{offlineSaved.id}</div>
+              </div>
+              <div>
+                <div className="text-[var(--text-muted)]">Location</div>
+                <div className="text-[var(--text-primary)]">{offlineSaved.payload?.found_location || foundLocation}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOfflineSaved(null);
+                setExteriorPhoto(null);
+                setInteriorPhoto(null);
+                setFoundLocation("");
+              }}
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)]"
+            >
+              Queue Another
+            </button>
+            <button
+              type="button"
+              onClick={handleResetAndClose}
+              className="rounded-xl bg-[var(--accent-gold)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--accent-gold-hover)]"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      ) : createdResult ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--accent-mint)]">
+              <CheckCircle2 className="h-5 w-5" />
+              Found Item Posted — Photo Blurred
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              The unblurred photo &amp; exact timestamp are stored privately and{" "}
+              <strong className="text-[var(--text-primary)]">never shown</strong> on the public feed.
             </p>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+          <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]">
             <div className="relative">
               <img
                 src={resolveMediaUrl(createdResult.blurred_exterior_url)}
-                alt="RAM-blurred found preview"
+                alt="Blurred found item preview"
                 className="h-52 w-full object-cover"
               />
-              <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-slate-950/85 px-2.5 py-1 text-[11px] font-medium text-cyan-300 backdrop-blur">
+              <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-1)]/90 px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] backdrop-blur">
                 <EyeOff className="h-3.5 w-3.5" />
-                RAM PII Blur Active
+                Blurred until verified
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 p-4 text-xs">
               <div>
-                <div className="text-slate-400">Found ID</div>
-                <div className="font-mono text-white">{createdResult.id}</div>
+                <div className="text-[var(--text-muted)]">Found ID</div>
+                <div className="font-mono text-[var(--text-primary)]">{createdResult.id}</div>
               </div>
               <div>
-                <div className="text-slate-400">Location</div>
-                <div className="text-white">{createdResult.found_location}</div>
+                <div className="text-[var(--text-muted)]">Location</div>
+                <div className="text-[var(--text-primary)]">{createdResult.found_location}</div>
               </div>
               <div>
-                <div className="text-slate-400">Temporal EXIF Gate</div>
-                <div className="text-emerald-300">
+                <div className="text-[var(--text-muted)]">Photo Timestamp Check</div>
+                <div className="font-medium text-[var(--accent-mint)]">
                   {createdResult.exif_temporal_recorded ? "Recorded Privately (Hidden)" : "Pending"}
                 </div>
               </div>
               <div>
-                <div className="text-slate-400">Anti-Theft Queue Job</div>
-                <div className="font-mono text-amber-300">
+                <div className="text-[var(--text-muted)]">Safety Review</div>
+                <div className="font-mono text-[var(--accent-gold)]">
                   {jobStatus?.status || createdResult.anti_theft_status}
                   {jobStatus?.result?.anti_theft_status ? ` (${jobStatus.result.anti_theft_status})` : ""}
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Good-Samaritan Custody Receipt */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] p-3.5 text-xs">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="font-semibold text-[var(--accent-mint)]">Finder Handover Receipt</div>
+              {(createdResult.custody_receipt_hash || createdResult.receipt_hash) && (
+                <div className="truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                  Code: {createdResult.custody_receipt_hash || createdResult.receipt_hash}
+                </div>
+              )}
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Download your private proof of drop-off for Safe-Drop counter handover.
+              </div>
+            </div>
+            <a
+              href={getCustodyReceiptUrl(createdResult.id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-emerald)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs font-semibold text-[var(--accent-mint)] transition hover:bg-[var(--bg-surface-2)]"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              Download Custody Receipt PDF
+            </a>
           </div>
 
           <div className="flex justify-end gap-2">
@@ -170,14 +287,14 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
                 setInteriorPhoto(null);
                 setFoundLocation("");
               }}
-              className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)]"
             >
               Upload Another
             </button>
             <button
               type="button"
               onClick={handleResetAndClose}
-              className="rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+              className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-[var(--text-inverse)] hover:bg-[var(--accent-primary-hover)]"
             >
               Done
             </button>
@@ -185,31 +302,30 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-3 text-xs text-cyan-200">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/80 p-3 text-xs text-[var(--text-secondary)]">
             <div className="flex items-start gap-2">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-emerald)]" />
               <div>
-                <strong>Strict Zero-Leakage Protocol:</strong> Public cards never expose{" "}
-                <code className="rounded bg-slate-900 px-1 text-cyan-300">found_at</code> or unblurred photos. Text
-                descriptions and finder-to-owner questions are intentionally disabled to prevent social-engineering
-                leaks.
+                <strong className="text-[var(--text-primary)]">Protected Photo Privacy:</strong> Photos are
+                automatically blurred before appearing on the feed, and exact timestamps stay hidden so only the
+                true owner can prove what&apos;s inside.
               </div>
             </div>
           </div>
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
               <span>{error}</span>
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-cyan-500/50 bg-slate-950/70 p-4 text-center transition hover:border-cyan-400 hover:bg-slate-900">
-              <Camera className="mb-1.5 h-6 w-6 text-cyan-400" />
-              <span className="text-xs font-semibold text-white">Exterior Photo *</span>
-              <span className="mt-0.5 text-[11px] text-slate-400">
-                {exteriorPhoto ? exteriorPhoto.name : "Auto-blurred in RAM before listing"}
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--accent-emerald)]/50 bg-[var(--bg-surface-2)]/60 p-4 text-center transition hover:border-[var(--accent-emerald)] hover:bg-[var(--bg-surface-2)]">
+              <Camera className="mb-1.5 h-6 w-6 text-[var(--accent-emerald)]" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Outside Photo *</span>
+              <span className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {exteriorPhoto ? exteriorPhoto.name : "Automatically blurred before listing"}
               </span>
               <input
                 type="file"
@@ -221,11 +337,11 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
               />
             </label>
 
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 bg-slate-950/70 p-4 text-center transition hover:border-amber-400 hover:bg-slate-900">
-              <Sparkles className="mb-1.5 h-6 w-6 text-amber-400" />
-              <span className="text-xs font-semibold text-white">Interior Photo (Optional Private)</span>
-              <span className="mt-0.5 text-[11px] text-slate-400">
-                {interiorPhoto ? interiorPhoto.name : "Private AI vision match only (never shown)"}
+            <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-4 text-center transition hover:border-[var(--accent-gold)] hover:bg-[var(--bg-surface-2)]">
+              <Sparkles className="mb-1.5 h-6 w-6 text-[var(--accent-gold)]" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">Inside Photo (Optional Private)</span>
+              <span className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {interiorPhoto ? interiorPhoto.name : "Private verification check only (never shown)"}
               </span>
               <input
                 type="file"
@@ -237,27 +353,22 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
             </label>
           </div>
 
-          <label className="block space-y-1">
-            <span className="text-xs font-medium text-slate-300">Found Location *</span>
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={200}
-              value={foundLocation}
-              onChange={(e) => setFoundLocation(e.target.value)}
-              placeholder="e.g. CMRL Central Gate B / IITM Himalaya Mess Bench"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
-            />
-          </label>
+          <GoogleMapLocationPicker
+            label="Found Location * (Google Maps)"
+            value={foundLocation}
+            onChange={(val) => setFoundLocation(val)}
+            placeholder="Search or pin where you found the item"
+            required
+            height="190px"
+          />
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">Category *</span>
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Category *</span>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -268,11 +379,11 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">Transit / Campus Venue (Optional)</span>
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Safe-Drop Counter (Optional)</span>
               <select
                 value={venueId}
                 onChange={(e) => setVenueId(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
               >
                 <option value="">Independent Citizen Find</option>
                 {VENUES.map((v) => (
@@ -284,25 +395,25 @@ export default function FoundUploadModal({ open, onClose, onCreated }) {
             </label>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-3">
-            <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-              EXIF DateTimeOriginal captured privately for temporal gate
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <span className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+              <ShieldAlert className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+              Photo timestamp is saved privately for verification
             </span>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={handleResetAndClose}
-                className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
+                className="rounded-xl bg-[var(--accent-emerald)] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
               >
-                {submitting ? "Blurring in RAM..." : "Submit Zero-Leakage Found Post"}
+                {submitting ? "Protecting photo..." : "Post Found Item"}
               </button>
             </div>
           </div>
