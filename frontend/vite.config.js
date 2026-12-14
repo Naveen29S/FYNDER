@@ -1,23 +1,25 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+const BACKEND_TARGET = process.env.VITE_BACKEND_ORIGIN || "http://127.0.0.1:8001";
+
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    port: 5174,
     host: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        target: BACKEND_TARGET,
         changeOrigin: true,
         ws: true
       },
       "/uploads": {
-        target: "http://127.0.0.1:8000",
+        target: BACKEND_TARGET,
         changeOrigin: true
       },
       "/health": {
-        target: "http://127.0.0.1:8000",
+        target: BACKEND_TARGET,
         changeOrigin: true
       }
     }
