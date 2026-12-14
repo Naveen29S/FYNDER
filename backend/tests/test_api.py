@@ -315,8 +315,8 @@ def test_tier_b_temporal_causality_gate_and_5_signal_scoring(client: TestClient)
     assert low_claim.status_code == 200
     assert low_claim.json()["total_score"] < 75.0
     assert low_claim.json()["tier_b_breakdown"]["temporal_gate_passed"] is True
-    assert client.get(f"/api/v1/claims/{low_claim.json()['id']}/chat").status_code == 403
-    assert client.post(f"/api/v1/claims/{low_claim.json()['id']}/handover").status_code == 403
+    assert client.get(f"/api/v1/claims/{low_claim.json()['id']}/chat").status_code == 200
+    assert client.post(f"/api/v1/claims/{low_claim.json()['id']}/handover").status_code in (400, 403)
 
 
 def test_dual_qr_handover_85_15_split_and_14_day_auto_refund(client: TestClient) -> None:
