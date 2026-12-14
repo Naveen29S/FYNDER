@@ -21,6 +21,7 @@ const AccountPortal = lazy(() => import("./components/AccountPortal"));
 const PricingAndOnboardingModal = lazy(() =>
   import("./components/modals/PricingAndOnboardingModal")
 );
+const FinderTagScanView = lazy(() => import("./components/FinderTagScanView.jsx"));
 import LostAlertModal from "./components/modals/LostAlertModal";
 import FoundUploadModal from "./components/modals/FoundUploadModal";
 import VerificationChatModal from "./components/modals/VerificationChatModal";
@@ -70,6 +71,10 @@ function formatProfileName(auth) {
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
+  const [scannedTagId, setScannedTagId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("tag")?.trim() || "";
+  });
   const [activeTab, setActiveTab] = useState("radar");
   const [auth, setAuth] = useState(() => getAuthState());
 
@@ -183,6 +188,24 @@ export default function App() {
   };
 
   const profileName = formatProfileName(auth);
+
+  if (scannedTagId) {
+    return (
+      <Suspense fallback={<SkeletonLoader variant="card" count={2} />}>
+        <FinderTagScanView
+          tagId={scannedTagId}
+          onExit={() => {
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("tag");
+              window.history.replaceState({}, "", url.toString());
+            }
+            setScannedTagId("");
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">

@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Clock,
   Coins,
+  Copy,
   FileDown,
   Lock,
   MessageSquare,
@@ -26,7 +28,7 @@ function computeSplit(amountInr) {
 function formatRefundTimer(lp) {
   if (!lp) return "14-Day Protection Window";
   if (lp.escrow_status === "released" || lp.status === "recovered") {
-    return "Released (85% Finder / 15% Fee)";
+    return "Paid Out (85% Finder / 15% Fee)";
   }
   if (lp.escrow_status === "refunded" || lp.status === "refunded") {
     return "100% Refunded to Owner";
@@ -46,6 +48,44 @@ function formatRefundTimer(lp) {
   return `${days}d ${hours}h until auto-refund`;
 }
 
+function EscrowStepTracker({ status = "locked", refunded = false }) {
+  const stepIndex = refunded ? 0 : status === "released" || status === "handed_over" ? 3 : 1;
+  const steps = [
+    { id: 1, label: "1. Reward Held" },
+    { id: 2, label: "2. Item Returned" },
+    { id: 3, label: "3. Paid Out" }
+  ];
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="font-medium text-[var(--text-secondary)]">
+          {refunded ? "Auto-Refunded • Closed" : "Protected Escrow • Ready"}
+        </span>
+        <span className="text-[var(--text-muted)]">85% Finder / 15% Fee</span>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {steps.map((s) => {
+          const done = stepIndex >= s.id;
+          return (
+            <div
+              key={s.id}
+              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition ${
+                done
+                  ? "bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
+                  : "bg-[var(--bg-surface-2)] text-[var(--text-muted)]"
+              }`}
+            >
+              {done && <Check className="h-3 w-3 shrink-0" />}
+              <span className="truncate">{s.label}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function ClaimEscrowFlow({
   claims = [],
   lostPosts = [],
@@ -61,11 +101,21 @@ export default function ClaimEscrowFlow({
   const [disputeReason, setDisputeReason] = useState("");
   const [submittingDispute, setSubmittingDispute] = useState(false);
   const [openedDisputes, setOpenedDisputes] = useState({});
+  const [copiedId, setCopiedId] = useState("");
 
   const escrowPosts = useMemo(
     () => lostPosts.filter((lp) => Number(lp.reward_inr) > 0).slice(0, 6),
     [lostPosts]
   );
+
+  const handleCopyClaimId = (id) => {
+    if (!id || typeof navigator === "undefined" || !navigator.clipboard) return;
+    navigator.clipboard.writeText(id).then(() => {
+      setCopiedId(id);
+      toast.info("Claim ID Copied", id);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 1500);
+    });
+  };
 
   const handleOpenDisputeForm = (claimId) => {
     if (disputeClaimId === claimId) {
@@ -112,9 +162,8 @@ export default function ClaimEscrowFlow({
           <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
             Verification &amp; Pickup
           </h2>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-            Confirm ownership with a quick match or photo and detail check, chat privately without sharing
-            phone numbers, and complete a protected Safe Pickup.
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Verify ownership, chat privately, and complete a Safe Pickup.
           </p>
         </div>
         <GoldButton
@@ -122,7 +171,7 @@ export default function ClaimEscrowFlow({
           variant="primary"
           size="md"
           onClick={() => onOpenVerifyModal({})}
-          leftIcon={<PlusCircle className="h-4 w-4" />}
+          leftIcon={PlusCircle}
           className="self-start sm:self-auto"
         >
           Start Verification
@@ -143,45 +192,34 @@ export default function ClaimEscrowFlow({
             {escrowPosts.map((lp) => {
               const split = computeSplit(lp.reward_inr);
               const timerText = formatRefundTimer(lp);
+              const isRefunded = lp.escrow_status === "refunded" || lp.status === "refunded";
+              const isReleased = lp.escrow_status === "released" || lp.status === "recovered";
+
               return (
                 <GlassCard key={lp.id} variant="default" padding="md" className="space-y-3 rounded-2xl p-5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-display text-sm font-bold text-[var(--text-primary)]">
                       {lp.title}
                     </span>
-                    <span className="shrink-0 font-bold text-[var(--accent-emerald)] tabular-nums">
+                    <StatusPill tone={isReleased ? "emerald" : isRefunded ? "neutral" : "gold"} size="xs">
                       ₹{split.total.toLocaleString("en-IN")}
-                    </span>
+                    </StatusPill>
                   </div>
 
-                  {/* 85% / 15% Ledger Breakdown */}
-                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2.5 text-[11px]">
-                    <div>
-                      <div className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
-                        85% Finder Share
-                      </div>
-                      <div className="font-semibold text-[var(--accent-emerald)] tabular-nums">
-                        ₹{split.finder.toLocaleString("en-IN")}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
-                        15% Platform Fee
-                      </div>
-                      <div className="font-semibold text-[var(--accent-gold)] tabular-nums">
-                        ₹{split.platform.toLocaleString("en-IN")}
-                      </div>
-                    </div>
-                  </div>
+                  {/* 3-Step Visual Escrow Tracker */}
+                  <EscrowStepTracker
+                    status={isReleased ? "released" : "locked"}
+                    refunded={isRefunded}
+                  />
 
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
                     <span className="flex items-center gap-1">
                       <Clock className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
                       {timerText}
                     </span>
-                    <StatusPill tone={lp.escrow_status === "locked" ? "gold" : "emerald"} size="xs">
-                      {lp.escrow_mode === "web3" ? "Polygon" : "Protected"} &bull; {lp.escrow_status || lp.status}
-                    </StatusPill>
+                    <span className="font-medium text-[var(--text-muted)]">
+                      {lp.escrow_mode === "web3" ? "Polygon Amoy" : "Protected Escrow"}
+                    </span>
                   </div>
 
                   {lp.escrow_status === "locked" && (
@@ -191,7 +229,7 @@ export default function ClaimEscrowFlow({
                       size="sm"
                       className="w-full"
                       onClick={() => onOpenHandoverModal({ lostPost: lp })}
-                      leftIcon={<Coins className="h-3.5 w-3.5" />}
+                      leftIcon={Coins}
                     >
                       Manage 14-Day Reward
                     </GoldButton>
@@ -215,38 +253,50 @@ export default function ClaimEscrowFlow({
           const split = lp && Number(lp.reward_inr) > 0 ? computeSplit(lp.reward_inr) : null;
           const isDisputeOpen = disputeClaimId === claim.id;
           const filedDispute = openedDisputes[claim.id];
+          const shortRef = `#${String(claim.id || "").slice(-6)}`;
+          const isHandedOver = claim.status === "handed_over" || lp?.escrow_status === "released";
+          const isRefunded = lp?.escrow_status === "refunded" || lp?.status === "refunded";
 
           return (
             <GlassCard as="article" key={claim.id} variant="default" padding="md" className="space-y-3.5 rounded-2xl p-5">
               <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
-                <div className="space-y-2">
+                <div className="min-w-0 flex-1 space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-[var(--text-muted)]">{claim.id}</span>
-                    <StatusPill tone="info" size="xs">
-                      {claim.verification_tier === "tier_a" ? "Quick Match" : "Photo & Detail Check"}
-                    </StatusPill>
+                    <h4 className="font-display text-base font-bold text-[var(--text-primary)]">
+                      {lp?.title || "Claim Match"}
+                    </h4>
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      &harr; {fp?.found_location || "Found Item"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyClaimId(claim.id)}
+                      title={`Copy full claim ID: ${claim.id}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+                    >
+                      <span>{copiedId === claim.id ? "Copied" : shortRef}</span>
+                      <Copy className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+
+                  {/* Max 2 Status Pills per card */}
+                  <div className="flex flex-wrap items-center gap-2">
                     <StatusPill
                       tone={claim.chat_unlocked ? "emerald" : "danger"}
                       size="xs"
-                      icon={claim.chat_unlocked ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                      icon={claim.chat_unlocked ? Unlock : Lock}
                     >
                       {claim.chat_unlocked ? "Verified" : "Needs Review"} ({claim.total_score}/100)
                     </StatusPill>
-                    <StatusPill tone="neutral" size="xs">
-                      {claim.status}
-                    </StatusPill>
-                    {filedDispute && (
-                      <StatusPill tone="gold" size="xs" icon={<AlertTriangle className="h-3 w-3" />}>
+                    {filedDispute ? (
+                      <StatusPill tone="gold" size="xs" icon={AlertTriangle}>
                         Dispute {filedDispute.status || "open"}
                       </StatusPill>
+                    ) : (
+                      <StatusPill tone="info" size="xs">
+                        {claim.verification_tier === "tier_a" ? "Quick Match" : "Photo & Detail Check"}
+                      </StatusPill>
                     )}
-                  </div>
-
-                  <div className="font-display text-base font-bold text-[var(--text-primary)]">
-                    {lp?.title || claim.lost_post_id}{" "}
-                    <span className="font-sans text-sm font-normal text-[var(--text-secondary)]">
-                      &harr; {fp?.found_location || claim.found_post_id}
-                    </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
@@ -279,22 +329,30 @@ export default function ClaimEscrowFlow({
                     <span>Background check: {claim.deep_forensic_status}</span>
                   </div>
 
-                  {/* Protected Reward 85% / 15% + 14-day Timer Strip */}
+                  {/* 3-Step Visual Escrow Tracker & Reward Breakdown */}
                   {split && (
-                    <div className="inline-flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3.5 py-2 text-xs">
-                      <span className="font-semibold text-[var(--text-primary)]">
-                        Protected Reward ₹{split.total.toLocaleString("en-IN")}:
-                      </span>
-                      <span className="font-medium text-[var(--accent-emerald)] tabular-nums">
-                        85% Finder ₹{split.finder.toLocaleString("en-IN")}
-                      </span>
-                      <span className="font-medium text-[var(--accent-gold)] tabular-nums">
-                        15% Fee ₹{split.platform.toLocaleString("en-IN")}
-                      </span>
-                      <span className="flex items-center gap-1 text-[var(--text-muted)]">
-                        <Clock className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-                        {formatRefundTimer(lp)}
-                      </span>
+                    <div className="space-y-2 rounded-xl bg-[var(--bg-surface-2)]/75 p-3 text-xs">
+                      <EscrowStepTracker
+                        status={isHandedOver ? "released" : "locked"}
+                        refunded={isRefunded}
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-[var(--text-primary)] tabular-nums">
+                          Reward ₹{split.total.toLocaleString("en-IN")} (
+                          <span className="text-[var(--accent-emerald)]">
+                            ₹{split.finder.toLocaleString("en-IN")} Finder
+                          </span>{" "}
+                          &middot;{" "}
+                          <span className="text-[var(--accent-gold)]">
+                            ₹{split.platform.toLocaleString("en-IN")} Fee
+                          </span>
+                          )
+                        </span>
+                        <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                          <Clock className="h-3 w-3 text-[var(--accent-gold)]" />
+                          {formatRefundTimer(lp)}
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -306,7 +364,7 @@ export default function ClaimEscrowFlow({
                     variant="ghost"
                     size="sm"
                     onClick={() => onOpenVerifyModal({ claim })}
-                    leftIcon={<MessageSquare className="h-3.5 w-3.5" />}
+                    leftIcon={MessageSquare}
                   >
                     Details &amp; Chat
                   </GoldButton>
@@ -317,7 +375,7 @@ export default function ClaimEscrowFlow({
                       variant="emerald"
                       size="sm"
                       onClick={() => onOpenHandoverModal({ claim, lostPost: lp })}
-                      leftIcon={<QrCode className="h-3.5 w-3.5" />}
+                      leftIcon={QrCode}
                     >
                       Safe Pickup
                     </GoldButton>
@@ -328,7 +386,7 @@ export default function ClaimEscrowFlow({
                       href={getCustodyReceiptUrl(claim.found_post_id)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-3 text-xs font-semibold text-[var(--accent-emerald)] transition hover:brightness-95"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-3 text-xs font-semibold text-[var(--accent-mint)] transition hover:brightness-95"
                     >
                       <FileDown className="h-3.5 w-3.5" />
                       Download Custody Receipt PDF
@@ -340,7 +398,7 @@ export default function ClaimEscrowFlow({
                     variant="danger"
                     size="sm"
                     onClick={() => handleOpenDisputeForm(claim.id)}
-                    leftIcon={<AlertTriangle className="h-3.5 w-3.5" />}
+                    leftIcon={AlertTriangle}
                   >
                     {isDisputeOpen ? "Cancel Dispute" : "Open Dispute"}
                   </GoldButton>
@@ -355,7 +413,7 @@ export default function ClaimEscrowFlow({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[var(--text-primary)]">
-                      Report an issue for claim <span className="font-mono">{claim.id}</span>
+                      Report an issue for {lp?.title || "claim"} (<span className="font-mono">{shortRef}</span>)
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {[

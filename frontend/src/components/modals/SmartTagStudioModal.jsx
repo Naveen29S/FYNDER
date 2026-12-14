@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
   Printer,
   QrCode,
   Radio,
@@ -11,6 +14,7 @@ import {
 } from "lucide-react";
 import ModalShell from "./ModalShell";
 import { GoldButton, StatusPill, useToast } from "../ui/index.js";
+import { downloadSmartTagPng } from "../SmartTagStudio.jsx";
 import {
   CATEGORIES,
   createSmartTag,
@@ -289,58 +293,90 @@ export default function SmartTagStudioModal({
             </form>
 
             {createdTag && (
-              <div className="flex flex-col items-center gap-4 rounded-2xl border border-[var(--border-emerald)] bg-[var(--bg-surface-2)]/70 p-4 sm:flex-row">
-                <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-sm">
-                  <BackendQrSvg
-                    svgMarkup={createdTag.qr_svg}
-                    fallbackValue={createdTag.tag_id}
-                    size={150}
-                  />
-                </div>
-                <div className="flex-1 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-[var(--accent-emerald)]" />
-                    <span className="text-sm font-semibold text-[var(--text-primary)]">
+              <div className="space-y-3 rounded-2xl border border-[var(--border-emerald)] bg-[var(--bg-surface-2)]/70 p-4">
+                {/* Printable Card Preview */}
+                <div className="flex flex-col items-center gap-4 rounded-xl border border-[var(--border-gold)]/50 bg-[#050E0C] p-4 text-white sm:flex-row">
+                  <div className="shrink-0 rounded-xl bg-white p-2 shadow-sm">
+                    <BackendQrSvg
+                      svgMarkup={createdTag.qr_svg}
+                      fallbackValue={createdTag.tag_id}
+                      size={136}
+                    />
+                  </div>
+                  <div className="flex-1 space-y-1.5 text-center text-xs sm:text-left">
+                    <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#E2B45C]">
+                        FYNDER • {activePresetMeta.label}
+                      </span>
+                      <StatusPill tone="emerald" size="xs">
+                        Scan if found • Private &amp; Rewarded
+                      </StatusPill>
+                    </div>
+                    <div className="font-display text-base font-bold text-white">
                       {createdTag.item_label}
-                    </span>
-                    <StatusPill tone="gold" size="xs">
-                      {createdTag.style_preset || stylePreset}
-                    </StatusPill>
+                    </div>
+                    <div className="font-mono text-xs font-semibold text-emerald-300">
+                      {createdTag.tag_id}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      Private Relay:{" "}
+                      <code className="font-mono text-emerald-300">{createdTag.masked_alert_channel}</code>
+                    </div>
                   </div>
-                  <div className="font-mono font-semibold text-[var(--accent-primary)]">
-                    {createdTag.tag_id}
-                  </div>
-                  <div className="text-[var(--text-secondary)]">
-                    Private Alert Channel:{" "}
-                    <code className="rounded bg-[var(--bg-surface-1)] px-1.5 py-0.5 font-mono text-[var(--accent-mint)]">
-                      {createdTag.masked_alert_channel}
-                    </code>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Tag Hash: <span className="font-mono text-[var(--text-secondary)]">{createdTag.owner_hash}</span>{" "}
-                    (No phone or email stored)
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]"
-                    >
-                      <Printer className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                      Print {activePresetMeta.label}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setScanTagId(createdTag.tag_id);
-                        setMode("scan");
-                      }}
-                      className="flex items-center gap-1 rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-mint)] transition hover:brightness-95"
-                    >
-                      <Radio className="h-3.5 w-3.5" />
-                      Test Scan Now
-                    </button>
-                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadSmartTagPng(createdTag, stylePreset)}
+                    className="flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-inverse)] transition hover:brightness-95"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                    Print {activePresetMeta.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `${window.location.origin}/?tag=${encodeURIComponent(createdTag.tag_id)}`;
+                      if (navigator.clipboard) {
+                        navigator.clipboard.writeText(url).then(() => {
+                          toast.success("Scan Link Copied", url);
+                        });
+                      }
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                    Copy Scan Link
+                  </button>
+                  <a
+                    href={`/?tag=${encodeURIComponent(createdTag.tag_id)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-emerald)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
+                    Finder Page
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScanTagId(createdTag.tag_id);
+                      setMode("scan");
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-mint)] transition hover:brightness-95"
+                  >
+                    <Radio className="h-3.5 w-3.5" />
+                    Test Scan Now
+                  </button>
                 </div>
               </div>
             )}

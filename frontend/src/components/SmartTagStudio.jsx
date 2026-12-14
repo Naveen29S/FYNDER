@@ -1,8 +1,21 @@
-import { Suspense, lazy, useEffect, useState } from "react";
-import { BellRing, PlusCircle, QrCode, Radio, ShieldCheck, Sparkles, Wifi } from "lucide-react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  BellRing,
+  Download,
+  ExternalLink,
+  PlusCircle,
+  Printer,
+  QrCode,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+  Wifi
+} from "lucide-react";
+import { updateSmartTag } from "../services/api";
 import { FynderWsClient } from "../services/ws";
 import { BackendQrSvg } from "../utils/qrMatrix";
-import { GlassCard, GoldButton, SkeletonLoader, StatusPill, useTheme } from "./ui/index.js";
+import { GlassCard, GoldButton, SkeletonLoader, StatusPill, useTheme, useToast } from "./ui/index.js";
 
 const SmartTagPreview3D = lazy(() =>
   import("./three/SmartTagPreview3D.jsx").then((mod) => ({
@@ -17,20 +30,188 @@ const STYLE_PRESETS = [
 ];
 
 function formatConnectionLabel(status) {
-  if (status === "open") return "Connected";
-  if (status === "reconnecting") return "Reconnecting...";
-  if (status === "connecting") return "Connecting...";
-  return "Offline";
+  if (status === "open") return "Live Alerts • Active";
+  if (status === "reconnecting") return "Live Alerts • Reconnecting";
+  if (status === "connecting") return "Live Alerts • Connecting";
+  return "Live Alerts • Offline";
+}
+
+function formatAlertTitle(type) {
+  if (type === "smart_tag_scanned" || type === "tag_scanned") return "Finder Location Alert";
+  if (type === "found_post_created") return "New Found Item Logged";
+  if (type === "handover_completed") return "Safe Pickup Completed";
+  return "Tag Activity";
+}
+
+function isTagLost(status) {
+  return status === "lost" || status === "lost_alert";
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawFallbackQrOnCanvas(ctx, seedStr, x, y, size) {
+  const modules = 21;
+  const cell = size / modules;
+  let state = 0x811c9dc5;
+  for (let i = 0; i < seedStr.length; i += 1) {
+    state ^= seedStr.charCodeAt(i);
+    state = Math.imul(state, 0x01000193);
+  }
+  state = state >>> 0;
+
+  ctx.fillStyle = "#090d16";
+  for (let r = 0; r < modules; r += 1) {
+    for (let c = 0; c < modules; c += 1) {
+      const inTopLeft = r < 7 && c < 7;
+      const inTopRight = r < 7 && c >= modules - 7;
+      const inBottomLeft = r >= modules - 7 && c < 7;
+      let filled = false;
+      if (inTopLeft || inTopRight || inBottomLeft) {
+        const lr = r >= modules - 7 ? r - (modules - 7) : r;
+        const lc = c >= modules - 7 ? c - (modules - 7) : c;
+        filled = lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+      } else if (r === 6 || c === 6) {
+        filled = (r + c) % 2 === 0;
+      } else {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        filled = ((state >>> 24) & 1) === 1;
+      }
+      if (filled) {
+        ctx.fillRect(x + c * cell, y + r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+  }
+}
+
+export function downloadSmartTagPng(tag, stylePreset = "keychain") {
+  if (!tag || typeof document === "undefined") return;
+  const width = 720;
+  const height = 400;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  // Obsidian-Emerald background
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, "#050E0C");
+  grad.addColorStop(1, "#0C241E");
+  ctx.fillStyle = grad;
+  drawRoundedRect(ctx, 0, 0, width, height, 28);
+  ctx.fill();
+
+  // Champagne-Gold border
+  ctx.strokeStyle = "#E2B45C";
+  ctx.lineWidth = 4;
+  drawRoundedRect(ctx, 10, 10, width - 20, height - 20, 22);
+  ctx.stroke();
+
+  // White QR container on left
+  const qrBoxSize = 230;
+  const qrX = 42;
+  const qrY = 85;
+  ctx.fillStyle = "#FFFFFF";
+  drawRoundedRect(ctx, qrX, qrY, qrBoxSize, qrBoxSize, 18);
+  ctx.fill();
+
+  // Header & Text on right
+  const textX = 304;
+  ctx.fillStyle = "#E2B45C";
+  ctx.font = "bold 16px sans-serif";
+  ctx.fillText(`FYNDER • ${(stylePreset || "keychain").toUpperCase()} TAG`, textX, 92);
+
+  ctx.fillStyle = "#F8FAFC";
+  ctx.font = "bold 28px sans-serif";
+  const label = (tag.item_label || "Protected Asset").slice(0, 26);
+  ctx.fillText(label, textX, 140);
+
+  ctx.fillStyle = "#34D399";
+  ctx.font = "bold 20px monospace";
+  ctx.fillText(tag.tag_id || "FYN-TAG-01", textX, 182);
+
+  ctx.fillStyle = "#CBD5E1";
+  ctx.font = "16px sans-serif";
+  ctx.fillText("Scan if found • Private & Rewarded", textX, 232);
+
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = "14px sans-serif";
+  ctx.fillText("Zero-PII alert • Phone & email stay hidden", textX, 262);
+
+  if (tag.reward_offer > 0) {
+    ctx.fillStyle = "#E2B45C";
+    ctx.font = "bold 18px sans-serif";
+    ctx.fillText(`Finder Reward: ₹${tag.reward_offer}`, textX, 304);
+  }
+
+  const triggerDownload = () => {
+    const link = document.createElement("a");
+    link.download = `${tag.tag_id || "fynder-smart-tag"}-${stylePreset}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  };
+
+  if (tag.qr_svg) {
+    const svgBlob = new Blob([tag.qr_svg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      ctx.drawImage(img, qrX + 15, qrY + 15, qrBoxSize - 30, qrBoxSize - 30);
+      URL.revokeObjectURL(url);
+      triggerDownload();
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      drawFallbackQrOnCanvas(ctx, tag.tag_id || "FYNDER-TAG-01", qrX + 18, qrY + 18, qrBoxSize - 36);
+      triggerDownload();
+    };
+    img.src = url;
+    return;
+  }
+
+  drawFallbackQrOnCanvas(ctx, tag.tag_id || "FYNDER-TAG-01", qrX + 18, qrY + 18, qrBoxSize - 36);
+  triggerDownload();
 }
 
 export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
   const { lowPowerMode } = useTheme();
+  const toast = useToast();
   const [wsStatus, setWsStatus] = useState("connecting");
   const [liveAlerts, setLiveAlerts] = useState([]);
   const [selectedTagId, setSelectedTagId] = useState("");
   const [stylePreset, setStylePreset] = useState("keychain");
+  const [tagOverrides, setTagOverrides] = useState({});
 
-  const activeTag = tags.find((t) => t.tag_id === selectedTagId) || tags[0] || null;
+  // Lost Mode editor state for the active tag
+  const [finderNote, setFinderNote] = useState("");
+  const [rewardOffer, setRewardOffer] = useState("");
+  const [savingLostMode, setSavingLostMode] = useState(false);
+
+  const mergedTags = useMemo(
+    () => tags.map((t) => (tagOverrides[t.tag_id] ? { ...t, ...tagOverrides[t.tag_id] } : t)),
+    [tags, tagOverrides]
+  );
+
+  const activeTag = mergedTags.find((t) => t.tag_id === selectedTagId) || mergedTags[0] || null;
+
+  useEffect(() => {
+    if (activeTag) {
+      setFinderNote(activeTag.finder_note || "");
+      setRewardOffer(activeTag.reward_offer ? String(activeTag.reward_offer) : "");
+    }
+  }, [activeTag]);
 
   useEffect(() => {
     const client = new FynderWsClient("/alerts/global", {
@@ -43,6 +224,36 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
     client.connect();
     return () => client.close();
   }, []);
+
+  const handleSaveLostMode = async (nextStatus) => {
+    if (!activeTag) return;
+    setSavingLostMode(true);
+    try {
+      const parsedReward = rewardOffer.trim() ? Math.max(0, parseInt(rewardOffer.trim(), 10) || 0) : 0;
+      const updated = await updateSmartTag(activeTag.tag_id, {
+        status: nextStatus,
+        finder_note: finderNote.trim() || null,
+        reward_offer: parsedReward
+      });
+      setTagOverrides((prev) => ({
+        ...prev,
+        [activeTag.tag_id]: {
+          ...updated,
+          status: updated?.status || nextStatus,
+          finder_note: updated?.finder_note ?? (finderNote.trim() || null),
+          reward_offer: updated?.reward_offer ?? parsedReward
+        }
+      }));
+      toast.success(
+        nextStatus === "lost" ? "Lost Mode Enabled" : "Tag Set to Protected",
+        `${activeTag.tag_id} updated.`
+      );
+    } catch (err) {
+      toast.error("Update Failed", err?.detail || err?.message || "Could not update Smart Tag status.");
+    } finally {
+      setSavingLostMode(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -73,7 +284,7 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
         </GoldButton>
       </GlassCard>
 
-      {/* Interactive 3D Smart Tag Studio Preview */}
+      {/* Interactive 3D Smart Tag Studio Preview + Actions */}
       <GlassCard variant="default" padding="md" className="grid gap-5 rounded-2xl p-5 md:grid-cols-5 md:items-center">
         <div className="space-y-3 md:col-span-2">
           <div className="flex items-center gap-2">
@@ -114,6 +325,36 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
               );
             })}
           </div>
+
+          {activeTag && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => downloadSmartTagPng(activeTag, stylePreset)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                Download PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-primary)]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                Print Tag
+              </button>
+              <a
+                href={`/?tag=${encodeURIComponent(activeTag.tag_id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-mint)] transition hover:brightness-95"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Preview Finder Page
+              </a>
+            </div>
+          )}
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] md:col-span-3">
@@ -127,6 +368,87 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
           </Suspense>
         </div>
       </GlassCard>
+
+      {/* Lost Mode Control Card for Selected Tag */}
+      {activeTag && (
+        <GlassCard variant="default" padding="md" className="rounded-2xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <AlertTriangle
+                  className={`h-4 w-4 ${
+                    isTagLost(activeTag.status) ? "text-[var(--accent-gold)]" : "text-[var(--accent-emerald)]"
+                  }`}
+                />
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                  Lost Mode &amp; Finder Message — {activeTag.item_label}
+                </h3>
+              </div>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Switch between Protected and Lost Mode to display a custom note and optional reward to anyone scanning
+                your tag.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={savingLostMode}
+                onClick={() => handleSaveLostMode(isTagLost(activeTag.status) ? "active" : "lost")}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  isTagLost(activeTag.status)
+                    ? "border border-[var(--border-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
+                    : "bg-[var(--accent-primary)] text-[var(--text-inverse)]"
+                }`}
+              >
+                {isTagLost(activeTag.status) ? "Mark as Protected" : "Activate Lost Mode"}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <label className="block space-y-1 sm:col-span-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Finder Note (shown on scan page, max 240 chars)
+              </span>
+              <input
+                type="text"
+                maxLength={240}
+                value={finderNote}
+                onChange={(e) => setFinderNote(e.target.value)}
+                placeholder="e.g. Left on CMRL Green Line — please hand to station helpdesk."
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Optional Reward (₹ INR)
+              </span>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={rewardOffer}
+                  onChange={(e) => setRewardOffer(e.target.value)}
+                  placeholder="500"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+                <GoldButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={savingLostMode}
+                  onClick={() => handleSaveLostMode(isTagLost(activeTag.status) ? "lost" : "active")}
+                >
+                  Save
+                </GoldButton>
+              </div>
+            </label>
+          </div>
+        </GlassCard>
+      )}
 
       {/* Live Tag Alerts Stream */}
       <GlassCard variant="default" padding="md" className="rounded-2xl p-5">
@@ -159,9 +481,9 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
               >
                 <div className="flex items-center gap-2">
                   <Radio className="h-3.5 w-3.5 text-[var(--accent-emerald)]" />
-                  <span className="font-semibold text-[var(--text-primary)]">{al.type}</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{formatAlertTitle(al.type)}</span>
                   <span className="text-[var(--text-secondary)]">
-                    {al.item_label || al.found_post_id}
+                    {al.item_label || al.found_post_id || "Smart Tag"}
                     {al.scan_location ? ` @ ${al.scan_location}` : ""}
                   </span>
                 </div>
@@ -174,8 +496,9 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
 
       {/* Tags Grid */}
       <div className="grid gap-4 md:grid-cols-2">
-        {tags.map((tag) => {
+        {mergedTags.map((tag) => {
           const isSelected = activeTag?.tag_id === tag.tag_id;
+          const lost = isTagLost(tag.status);
           return (
             <GlassCard
               as="article"
@@ -197,8 +520,8 @@ export default function SmartTagStudio({ tags = [], onOpenTagModal }) {
                   <StatusPill tone="neutral" size="xs">
                     {tag.category}
                   </StatusPill>
-                  <StatusPill tone={tag.status === "lost_alert" ? "gold" : "emerald"} size="xs">
-                    {tag.status === "lost_alert" ? "Lost Alert" : "Active"}
+                  <StatusPill tone={lost ? "gold" : "emerald"} size="xs">
+                    {lost ? "Lost Mode" : "Protected"}
                   </StatusPill>
                 </div>
 

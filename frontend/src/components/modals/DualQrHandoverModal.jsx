@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Coins,
   Copy,
@@ -31,6 +34,135 @@ function formatCountdown(totalSeconds) {
   const rem = sec % 60;
   const pad = (n) => String(n).padStart(2, "0");
   return `${days}d ${pad(hours)}h ${pad(mins)}m ${pad(rem)}s`;
+}
+
+function truncateHash(hash) {
+  const str = String(hash || "").trim();
+  if (str.length <= 16) return str;
+  return `${str.slice(0, 6)}...${str.slice(-4)}`;
+}
+
+function formatExecutionModeLabel(mode) {
+  const raw = String(mode || "").toLowerCase();
+  if (!raw || raw === "sandbox" || raw === "sandbox_fallback") {
+    return "Instant Off-Chain Escrow";
+  }
+  if (raw === "polygon_amoy" || raw === "web3") {
+    return "Polygon Amoy";
+  }
+  return mode;
+}
+
+function EscrowStepTracker({ status = "locked", refunded = false }) {
+  const stepIndex = refunded ? 0 : status === "released" || status === "handed_over" ? 3 : 1;
+  const steps = [
+    { id: 1, label: "1. Reward Held" },
+    { id: 2, label: "2. Item Returned" },
+    { id: 3, label: "3. Paid Out" }
+  ];
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="font-semibold text-[var(--text-primary)]">
+          {refunded ? "100% Auto-Refunded" : "Protected Escrow • Ready"}
+        </span>
+        <span className="text-[var(--text-muted)]">85% Finder / 15% Fee</span>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {steps.map((s) => {
+          const done = stepIndex >= s.id;
+          return (
+            <div
+              key={s.id}
+              className={`flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition ${
+                done
+                  ? "bg-[var(--accent-emerald-soft)] text-[var(--accent-mint)]"
+                  : "bg-[var(--bg-surface-1)] text-[var(--text-muted)]"
+              }`}
+            >
+              {done && <Check className="h-3 w-3 shrink-0" />}
+              <span className="truncate">{s.label}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ReceiptPolygonScanRow({ txHash, handoverHash, explorerUrl, onCopy }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!txHash && !handoverHash) return null;
+
+  const polygonUrl =
+    explorerUrl || (txHash ? `https://amoy.polygonscan.com/tx/${encodeURIComponent(txHash)}` : "");
+
+  return (
+    <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[11px]">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full items-center justify-between px-3 py-2 font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+      >
+        <span>Receipt &amp; PolygonScan</span>
+        <span className="flex items-center gap-2 font-mono text-[10px] text-[var(--text-muted)]">
+          {txHash ? truncateHash(txHash) : truncateHash(handoverHash)}
+          {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="space-y-2 border-t border-[var(--border-subtle)] px-3 py-2.5 text-[var(--text-secondary)]">
+          {txHash && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-[var(--text-muted)]">Tx Hash:</span>
+                <span className="text-[var(--text-primary)]">{truncateHash(txHash)}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onCopy(txHash, "Transaction hash")}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                >
+                  <Copy className="h-3 w-3" />
+                  Copy
+                </button>
+                {polygonUrl && (
+                  <a
+                    href={polygonUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[var(--accent-primary)] hover:underline"
+                  >
+                    View on PolygonScan
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+          {handoverHash && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-mono">
+                <span className="text-[var(--text-muted)]">Pickup Proof:</span>
+                <span className="text-[var(--text-primary)]">{truncateHash(handoverHash)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onCopy(handoverHash, "Pickup proof hash")}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+              >
+                <Copy className="h-3 w-3" />
+                Copy
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function DualQrHandoverModal({
@@ -206,6 +338,13 @@ export default function DualQrHandoverModal({
     }
   };
 
+  const handleCopyHash = (value, label) => {
+    if (!value || typeof navigator === "undefined" || !navigator.clipboard) return;
+    navigator.clipboard.writeText(value).then(() => {
+      toast.info(`${label} copied`, truncateHash(value));
+    });
+  };
+
   const handleConnectPolygonWallet = async () => {
     setError("");
     setWalletConnecting(true);
@@ -220,8 +359,8 @@ export default function DualQrHandoverModal({
         );
       } else {
         toast.info(
-          "Sandbox Escrow Mode",
-          "No MetaMask extension detected — using sandbox escrow fallback."
+          "Protected Escrow",
+          "Instant Off-Chain Escrow active — rewards settle safely without a browser wallet."
         );
       }
     } catch (err) {
@@ -247,8 +386,8 @@ export default function DualQrHandoverModal({
         toast.success("On-Chain Release Confirmed", `Polygon Amoy tx ${res.txHash.slice(0, 10)}...`);
       } else {
         toast.info(
-          "Sandbox Fallback Executed",
-          "Prepared zero-PII handover hash without an active MetaMask contract."
+          "Instant Off-Chain Escrow Ready",
+          "Prepared pickup confirmation via Protected Escrow without an active MetaMask contract."
         );
       }
     } catch (err) {
@@ -312,7 +451,8 @@ export default function DualQrHandoverModal({
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                   Mode: <span className="font-medium text-[var(--accent-primary)]">{escrow.mode}</span> (
-                  {escrow.execution_mode}) &bull; Expires: {new Date(escrow.expires_at).toLocaleString()}
+                  {formatExecutionModeLabel(escrow.execution_mode)}) &bull; Expires:{" "}
+                  {new Date(escrow.expires_at).toLocaleString()}
                 </div>
               </div>
 
@@ -329,7 +469,18 @@ export default function DualQrHandoverModal({
               )}
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2.5 text-xs">
+            <div className="mt-3">
+              <EscrowStepTracker
+                status={
+                  escrow.status === "released" || handoverReceipt || claim?.status === "handed_over"
+                    ? "released"
+                    : "locked"
+                }
+                refunded={escrow.status === "refunded"}
+              />
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2.5 text-xs">
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5">
                 <div className="text-[11px] text-[var(--text-muted)]">Protected Reward</div>
                 <div className="mt-0.5 font-mono text-sm font-bold text-[var(--text-primary)] tabular-nums">
@@ -350,20 +501,11 @@ export default function DualQrHandoverModal({
               </div>
             </div>
 
-            {(escrow.tx_hash || escrow.handover_hash) && (
-              <div className="mt-3 space-y-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                {escrow.tx_hash && (
-                  <div className="truncate">
-                    <span className="text-[var(--text-muted)]">tx_hash:</span> {escrow.tx_hash}
-                  </div>
-                )}
-                {escrow.handover_hash && (
-                  <div className="truncate">
-                    <span className="text-[var(--text-muted)]">pickup_proof:</span> {escrow.handover_hash}
-                  </div>
-                )}
-              </div>
-            )}
+            <ReceiptPolygonScanRow
+              txHash={escrow.tx_hash}
+              handoverHash={escrow.handover_hash}
+              onCopy={handleCopyHash}
+            />
           </div>
         ) : escrowMissing ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 text-xs text-[var(--text-secondary)]">
@@ -535,13 +677,16 @@ export default function DualQrHandoverModal({
               </div>
               <div>
                 <span className="text-[var(--text-secondary)]">Mode:</span>{" "}
-                <strong className="font-mono text-[var(--text-primary)]">{handoverReceipt.execution_mode}</strong>
+                <strong className="text-[var(--text-primary)]">
+                  {formatExecutionModeLabel(handoverReceipt.execution_mode)}
+                </strong>
               </div>
             </div>
-            <div className="mt-2 space-y-1 font-mono text-[11px] text-[var(--text-secondary)]">
-              <div className="truncate">handoverHash: {handoverReceipt.handover_hash}</div>
-              <div className="truncate">txHash: {handoverReceipt.tx_hash}</div>
-            </div>
+            <ReceiptPolygonScanRow
+              txHash={handoverReceipt.tx_hash}
+              handoverHash={handoverReceipt.handover_hash}
+              onCopy={handleCopyHash}
+            />
           </div>
         ) : claim ? (
           <form
@@ -667,7 +812,7 @@ export default function DualQrHandoverModal({
                   ? "Polygon Amoy Connected"
                   : hasBrowserWallet()
                     ? "MetaMask Detected"
-                    : "Sandbox Fallback"}
+                    : "Protected Escrow"}
               </StatusPill>
             </div>
 
@@ -686,31 +831,12 @@ export default function DualQrHandoverModal({
           </div>
 
           {onChainResult && (
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-[11px]">
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="font-semibold text-[var(--accent-mint)]">
-                  {onChainResult.mode === "polygon_amoy"
-                    ? "Polygon Amoy releaseBounty Confirmed"
-                    : "Sandbox Fallback Settlement Ready"}
-                </div>
-                <div className="truncate font-mono text-[var(--text-secondary)]">
-                  {onChainResult.txHash
-                    ? `tx: ${onChainResult.txHash}`
-                    : `handoverHash: ${onChainResult.handoverHash}`}
-                </div>
-              </div>
-              {onChainResult.explorerUrl && (
-                <a
-                  href={onChainResult.explorerUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[var(--accent-primary)] hover:underline"
-                >
-                  PolygonScan
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-            </div>
+            <ReceiptPolygonScanRow
+              txHash={onChainResult.txHash}
+              handoverHash={onChainResult.handoverHash}
+              explorerUrl={onChainResult.explorerUrl}
+              onCopy={handleCopyHash}
+            />
           )}
         </div>
       </div>

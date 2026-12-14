@@ -78,6 +78,8 @@ _SQLITE_ADDITIVE_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("style_preset", "VARCHAR(32) NOT NULL DEFAULT 'keychain'"),
         ("is_active", "BOOLEAN NOT NULL DEFAULT 1"),
         ("last_scanned_at", "DATETIME"),
+        ("finder_note", "VARCHAR(240)"),
+        ("reward_offer", "INTEGER"),
     ],
 }
 

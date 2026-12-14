@@ -731,6 +731,10 @@ export function updateSmartTag(tagId, payload) {
   });
 }
 
+export function getPublicSmartTag(tagId) {
+  return apiRequest(`/tags/public/${encodeURIComponent(tagId)}`, { omitAuth: true });
+}
+
 export function getVenueExportCsvUrl(venueId = "") {
   const qs = venueId ? `?venue_id=${encodeURIComponent(venueId)}` : "";
   return resolveApiUrl(`/venue/export.csv${qs}`);

@@ -46,6 +46,17 @@ import {
   useToast
 } from "./ui/index.js";
 
+const DEV_MODE_KEY = "fynder_dev_mode";
+
+function readInitialDevMode() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(DEV_MODE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export default function AccountPortal({
   auth,
   lostPosts = [],
@@ -57,6 +68,21 @@ export default function AccountPortal({
 }) {
   const { theme, toggleTheme, lowPowerMode, toggleLowPowerMode } = useTheme();
   const toast = useToast();
+
+  const [devMode, setDevMode] = useState(() => readInitialDevMode());
+  const toggleDevMode = () => {
+    setDevMode((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(DEV_MODE_KEY, String(next));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next;
+    });
+  };
 
   const [mode, setMode] = useState("login");
   const [submitting, setSubmitting] = useState(false);
@@ -415,18 +441,18 @@ export default function AccountPortal({
           )}
         </GlassCard>
 
-        {/* Google Sign-In (Firebase) + Web3 Wallet (Polygon Amoy) */}
-        <GlassCard variant="default" padding="md" className="space-y-3">
+        {/* Google Sign-In + Protected Escrow */}
+        <GlassCard variant="default" padding="md" className="space-y-4">
           <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
-            Cloud Identity &amp; Web3 Escrow
+            Sign-In &amp; Protected Escrow
           </h3>
 
-          {/* Firebase Google Sign-In */}
-          <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs">
+          {/* Google Sign-In */}
+          <div className="space-y-2 border-b border-[var(--border-subtle)] pb-3 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[var(--text-primary)]">Google Sign-In (Firebase)</span>
-              <StatusPill tone={firebaseUser ? "emerald" : firebaseConfigured ? "gold" : "neutral"} size="xs">
-                {firebaseUser ? "Connected" : firebaseConfigured ? "Ready" : "Standby"}
+              <span className="font-semibold text-[var(--text-primary)]">Google Sign-In</span>
+              <StatusPill tone={firebaseUser ? "emerald" : "gold"} size="xs">
+                {firebaseUser ? "Connected" : "Ready"}
               </StatusPill>
             </div>
             {firebaseUser ? (
@@ -458,27 +484,20 @@ export default function AccountPortal({
               </GoldButton>
             ) : (
               <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                Firebase Auth activates automatically when <code className="font-mono">VITE_FIREBASE_*</code> keys
-                are configured.
+                Quick Google sign-in is ready for your account.
               </p>
             )}
           </div>
 
-          {/* Polygon Amoy Web3 Wallet */}
-          <div className="space-y-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs">
+          {/* Protected Escrow */}
+          <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                 <Wallet className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-                Web3 Wallet (Polygon Amoy)
+                Protected Escrow
               </span>
               <StatusPill tone={walletState.address ? "emerald" : "neutral"} size="xs">
-                {walletState.address
-                  ? walletState.isPolygonAmoy
-                    ? "Amoy 80002"
-                    : `Chain ${walletState.chainId}`
-                  : hasBrowserWallet()
-                    ? "Disconnected"
-                    : "Sandbox"}
+                {walletState.address ? "Connected" : "Polygon Amoy • Ready"}
               </StatusPill>
             </div>
             {walletState.address ? (
@@ -487,17 +506,13 @@ export default function AccountPortal({
                   {walletState.address.slice(0, 6)}...{walletState.address.slice(-4)}
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {walletState.hasContract
-                    ? "On-chain Polygon Amoy escrow ready."
-                    : "Wallet connected (sandbox contract fallback)."}
+                  Wallet connected for reward settlement.
                 </p>
               </div>
             ) : (
               <div className="space-y-2">
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {hasBrowserWallet()
-                    ? "Connect MetaMask on Polygon Amoy (80002) for on-chain bounty settlement."
-                    : "No MetaMask detected — rewards settle safely in FYNDER sandbox escrow."}
+                  Rewards are held safely in protected escrow until item handover.
                 </p>
                 <GoldButton
                   variant="outline"
@@ -507,17 +522,17 @@ export default function AccountPortal({
                   onClick={handleConnectWallet}
                   leftIcon={<Wallet className="h-3.5 w-3.5" />}
                 >
-                  {hasBrowserWallet() ? "Connect Polygon Wallet" : "Check Wallet Status"}
+                  {hasBrowserWallet() ? "Connect Wallet" : "Connect Wallet"}
                 </GoldButton>
               </div>
             )}
           </div>
         </GlassCard>
 
-        {/* Display & Advanced Controls */}
+        {/* Display & Developer Mode */}
         <GlassCard variant="default" padding="md" className="space-y-3">
           <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
-            Display &amp; Advanced
+            Display &amp; Preferences
           </h3>
 
           <button
@@ -552,55 +567,69 @@ export default function AccountPortal({
             </StatusPill>
           </button>
 
-          {/* Demo Role Switcher */}
-          <label className="block space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-              <UserCheck className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-              Demo Role Switcher
-            </span>
-            <select
-              value={auth?.presetKey || "citizen_ananya"}
-              onChange={(e) => {
-                const nextKey = e.target.value;
-                if (PERSONA_PRESETS[nextKey]) {
-                  switchPersona(nextKey)
-                    .then((nextAuth) => {
-                      toast.info(
-                        "Demo role switched",
-                        `Active as ${nextAuth?.user?.display_alias || nextKey}.`
-                      );
-                    })
-                    .catch(() => {});
-                }
-              }}
-              aria-label="Demo Role Switcher"
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-            >
-              {Object.values(PERSONA_PRESETS).map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-              {!PERSONA_PRESETS[auth?.presetKey] && (
-                <option value={auth?.presetKey || "account_live"}>
-                  {auth?.user?.display_alias || "Live Account"}
-                </option>
-              )}
-            </select>
-          </label>
+          <button
+            type="button"
+            onClick={toggleDevMode}
+            className="flex w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 text-xs transition-colors duration-300 hover:border-[var(--accent-primary)]"
+          >
+            <span className="font-medium text-[var(--text-secondary)]">Developer Mode</span>
+            <StatusPill tone={devMode ? "gold" : "neutral"} size="xs">
+              {devMode ? "On" : "Off"}
+            </StatusPill>
+          </button>
 
-          {onOpenInspector && (
-            <button
-              type="button"
-              onClick={onOpenInspector}
-              className="flex w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-300 hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
-            >
-              <span className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-[var(--accent-emerald)]" />
-                Open System Diagnostics
-              </span>
-              <span className="text-[11px] text-[var(--text-muted)]">Inspect</span>
-            </button>
+          {devMode && (
+            <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
+              <label className="block space-y-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                  <UserCheck className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                  Demo Role Switcher
+                </span>
+                <select
+                  value={auth?.presetKey || "citizen_ananya"}
+                  onChange={(e) => {
+                    const nextKey = e.target.value;
+                    if (PERSONA_PRESETS[nextKey]) {
+                      switchPersona(nextKey)
+                        .then((nextAuth) => {
+                          toast.info(
+                            "Demo role switched",
+                            `Active as ${nextAuth?.user?.display_alias || nextKey}.`
+                          );
+                        })
+                        .catch(() => {});
+                    }
+                  }}
+                  aria-label="Demo Role Switcher"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-2 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                >
+                  {Object.values(PERSONA_PRESETS).map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                  {!PERSONA_PRESETS[auth?.presetKey] && (
+                    <option value={auth?.presetKey || "account_live"}>
+                      {auth?.user?.display_alias || "Live Account"}
+                    </option>
+                  )}
+                </select>
+              </label>
+
+              {onOpenInspector && (
+                <button
+                  type="button"
+                  onClick={onOpenInspector}
+                  className="flex w-full items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-300 hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-[var(--accent-emerald)]" />
+                    Open System Diagnostics
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">Inspect</span>
+                </button>
+              )}
+            </div>
           )}
         </GlassCard>
       </div>

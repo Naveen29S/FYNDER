@@ -255,10 +255,36 @@ def test_proxy_qr_disputes_smart_tag_patch_and_csv_export(tmp_path) -> None:
 
         tag_patch = client.patch(
             f"/api/v1/tags/{tag_id}",
-            json={"status": "paused", "style_preset": "luggage"},
+            json={
+                "status": "lost",
+                "style_preset": "luggage",
+                "finder_note": "Please drop at CMRL Central security desk",
+                "reward_offer": 500,
+            },
         )
         assert tag_patch.status_code == 200
-        assert tag_patch.json()["status"] == "paused"
+        assert tag_patch.json()["status"] == "lost"
+        assert tag_patch.json()["finder_note"] == "Please drop at CMRL Central security desk"
+        assert tag_patch.json()["reward_offer"] == 500
+
+        # Public ?tag= info endpoint must NOT increment scan_count or leak owner_id
+        pub_info = client.get(f"/api/v1/tags/public/{tag_id}")
+        assert pub_info.status_code == 200, pub_info.text
+        pub_data = pub_info.json()
+        assert pub_data["tag_id"] == tag_id
+        assert pub_data["status"] == "lost"
+        assert pub_data["finder_note"] == "Please drop at CMRL Central security desk"
+        assert pub_data["reward_offer"] == 500
+        assert "owner_id" not in pub_data
+
+        # POST /scan/{tag_id} increments scan_count
+        post_scan = client.post(
+            f"/api/v1/tags/scan/{tag_id}",
+            json={"location": "CMRL Gate B"},
+        )
+        assert post_scan.status_code == 200, post_scan.text
+        assert post_scan.json()["scan_count"] == 1
+        assert post_scan.json()["alert_dispatched"] is True
 
         # Venue CSV export (staff succeeds, citizen/unauth blocked)
         unauth_csv = client.get("/api/v1/venue/export.csv")

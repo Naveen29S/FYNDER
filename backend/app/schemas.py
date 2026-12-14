@@ -213,6 +213,8 @@ class SmartTagCreate(BaseModel):
     item_label: str = Field(min_length=2, max_length=160)
     category: str = Field(default="other", min_length=1, max_length=64)
     tag_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    finder_note: str | None = Field(default=None, max_length=240)
+    reward_offer: int | None = Field(default=None, ge=0)
 
 
 class SmartTagOut(BaseModel):
@@ -226,8 +228,22 @@ class SmartTagOut(BaseModel):
     scan_count: int
     last_scan_location: str | None = None
     status: str
+    finder_note: str | None = None
+    reward_offer: int | None = None
     qr_svg: str | None = None
     created_at: datetime
+
+
+class SmartTagPublicInfoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    tag_id: str
+    item_label: str
+    category: str
+    status: str
+    finder_note: str | None = None
+    reward_offer: int | None = None
+    masked_alert_channel: str
 
 
 class SmartTagPublicScanOut(BaseModel):
@@ -240,6 +256,8 @@ class SmartTagPublicScanOut(BaseModel):
     scan_count: int
     last_scan_location: str | None = None
     status: str
+    finder_note: str | None = None
+    reward_offer: int | None = None
     alert_dispatched: bool = True
 
 
