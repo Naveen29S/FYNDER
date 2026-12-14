@@ -682,44 +682,61 @@ export default function VerificationChatModal({
           </div>
         )}
 
-        {/* Pair Selector */}
-        <div className="grid gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 sm:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Owner Lost Item
-            </span>
-            <select
-              value={lostPostId}
-              onChange={(e) => setLostPostId(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-            >
-              <option value="">Select lost item...</option>
-              {lostPosts.map((lp) => (
-                <option key={lp.id} value={lp.id}>
-                  [{lp.category.toUpperCase()}] {lp.title} — ₹{lp.reward_inr}
-                </option>
-              ))}
-            </select>
-          </label>
+        {/* Pair Selector — hidden when user clicked an exact item or claim */}
+        {initialClaim || initialLostId || initialFoundId ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--text-primary)]">
+              <span className="truncate max-w-[260px]">{selectedLost?.title || "Lost Item"}</span>
+              <span className="text-[var(--text-muted)]">↔</span>
+              <span className="truncate max-w-[260px] text-[var(--text-secondary)]">
+                {selectedFound?.found_location || "Found Item"}
+              </span>
+            </div>
+            {selectedLost?.reward_inr > 0 && (
+              <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
+                ₹{selectedLost.reward_inr} Reward
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="grid gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3.5 sm:grid-cols-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                Owner Lost Item
+              </span>
+              <select
+                value={lostPostId}
+                onChange={(e) => setLostPostId(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+              >
+                <option value="">Select lost item...</option>
+                {lostPosts.map((lp) => (
+                  <option key={lp.id} value={lp.id}>
+                    [{lp.category.toUpperCase()}] {lp.title} — ₹{lp.reward_inr}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="block space-y-1">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Found Item (Blurred Preview)
-            </span>
-            <select
-              value={foundPostId}
-              onChange={(e) => setFoundPostId(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-            >
-              <option value="">Select found item...</option>
-              {foundPosts.map((fp) => (
-                <option key={fp.id} value={fp.id}>
-                  [{fp.category.toUpperCase()}] {fp.found_location} ({fp.status})
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                Found Item (Blurred Preview)
+              </span>
+              <select
+                value={foundPostId}
+                onChange={(e) => setFoundPostId(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
+              >
+                <option value="">Select found item...</option>
+                {foundPosts.map((fp) => (
+                  <option key={fp.id} value={fp.id}>
+                    [{fp.category.toUpperCase()}] {fp.found_location} ({fp.status})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
 
         {/* Method Tabs */}
         <div className="flex flex-wrap gap-2">
