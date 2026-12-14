@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -201,6 +202,9 @@ export default function DualQrHandoverModal({
   const [proxyQr, setProxyQr] = useState(null);
   const [proxyLoading, setProxyLoading] = useState(false);
   const [copiedProxyToken, setCopiedProxyToken] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
@@ -242,6 +246,69 @@ export default function DualQrHandoverModal({
     }, 1000);
     return () => clearInterval(timer);
   }, [open, escrow]);
+
+  const stopQrScanner = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setScannerOpen(false);
+  };
+
+  const startQrScanner = async () => {
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      setError("Camera access is unavailable on this browser. Paste the QR code instead.");
+      return;
+    }
+    setError("");
+    setScannerOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" }
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      if ("BarcodeDetector" in window) {
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const scanLoop = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            if (codes.length > 0 && codes[0].rawValue) {
+              const raw = codes[0].rawValue.trim();
+              setOwnerQrToken(raw);
+              stopQrScanner();
+              return;
+            }
+          } catch {
+            // continue scanning
+          }
+          if (streamRef.current) {
+            requestAnimationFrame(scanLoop);
+          }
+        };
+        requestAnimationFrame(scanLoop);
+      } else {
+        setError("Live QR auto-detect requires Chrome/Edge/Android. You can also paste the code.");
+      }
+    } catch {
+      stopQrScanner();
+      setError("Camera permission denied or unavailable. Paste the QR code instead.");
+    }
+  };
+
+  useEffect(() => {
+    if (!open) stopQrScanner();
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [open]);
 
   const handleCopyToken = () => {
     if (!claim?.handover_token || !navigator.clipboard) return;
@@ -737,8 +804,23 @@ export default function DualQrHandoverModal({
                 Confirm Safe In-Person Pickup
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-xs text-[var(--text-secondary)]">Owner Pickup QR Code *</span>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-secondary)]">Owner Pickup QR Code *</span>
+                  <button
+                    type="button"
+                    onClick={scannerOpen ? stopQrScanner : startQrScanner}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] transition hover:border-[var(--accent-primary)]"
+                  >
+                    <Camera className="h-3 w-3" />
+                    {scannerOpen ? "Close Camera" : "Scan QR"}
+                  </button>
+                </div>
+                {scannerOpen && (
+                  <div className="overflow-hidden rounded-xl border border-[var(--border-emerald)] bg-black">
+                    <video ref={videoRef} playsInline muted className="h-44 w-full object-cover" />
+                  </div>
+                )}
                 <input
                   type="text"
                   required
@@ -747,7 +829,7 @@ export default function DualQrHandoverModal({
                   placeholder="QR-..."
                   className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
-              </label>
+              </div>
 
               <label className="block space-y-1">
                 <span className="text-xs text-[var(--text-secondary)]">
